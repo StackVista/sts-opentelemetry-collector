@@ -357,8 +357,8 @@ func (v *MappingContext[T]) handleRelation(
 	mapping settingsproto.OtelRelationMapping,
 ) {
 	collectionTimestamp := v.effectiveCollectionTimestamp(evalCtx)
-	relation, errs := convertToRelation(v.BaseCtx.Evaluator, v.BaseCtx.Mapper, evalCtx, &mapping)
-	if relation != nil {
+	relations, errs := convertToRelations(v.BaseCtx.Evaluator, v.BaseCtx.Mapper, evalCtx, &mapping)
+	for _, relation := range relations {
 		*v.BaseCtx.Results = append(
 			*v.BaseCtx.Results,
 			*OutputToMessageWithKey(

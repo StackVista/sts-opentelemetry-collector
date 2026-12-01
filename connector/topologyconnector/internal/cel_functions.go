@@ -7,6 +7,7 @@ import (
 	"github.com/google/cel-go/common/types"
 	"github.com/google/cel-go/common/types/ref"
 	"github.com/google/cel-go/common/types/traits"
+	"github.com/stackvista/sts-opentelemetry-collector/connector/topologyconnector/entityidentity"
 )
 
 // celListToStringSet converts a CEL list value to a set of string keys.
@@ -80,11 +81,45 @@ func celOmitImpl(mapVal, listVal ref.Val) ref.Val {
 	return types.DefaultTypeAdapter.NativeToValue(result)
 }
 
-// celCustomFunctions returns CEL environment options that register the pick and omit functions.
+func celEntityIdentifier(entityType, id ref.Val) ref.Val {
+	typeName, ok := entityType.(types.String)
+	if !ok {
+		return types.NewErr("entityIdentifier: type must be a string")
+	}
+	mapper, ok := id.(traits.Mapper)
+	if !ok {
+		return types.NewErr("entityIdentifier: ID must be a map")
+	}
+	attributes := make(map[string]any)
+	it := mapper.Iterator()
+	for it.HasNext() == types.True {
+		key, ok := it.Next().(types.String)
+		if !ok {
+			return types.NewErr("entityIdentifier: ID keys must be strings")
+		}
+		value, found := mapper.Find(key)
+		if !found {
+			return types.NewErr("entityIdentifier: missing ID attribute %s", key)
+		}
+		attributes[string(key)] = value.Value()
+	}
+	identifier, err := entityidentity.Identifier(string(typeName), attributes)
+	if err != nil {
+		return types.WrapErr(err)
+	}
+	return types.String(identifier)
+}
+
 func celCustomFunctions() []cel.EnvOption {
 	mapStringDyn := cel.MapType(cel.StringType, cel.DynType)
 	listStringType := cel.ListType(cel.StringType)
 	return []cel.EnvOption{
+		cel.Function("entityIdentifier",
+			cel.Overload("entity_identifier_string_map",
+				[]*cel.Type{cel.StringType, mapStringDyn}, cel.StringType,
+				cel.BinaryBinding(celEntityIdentifier),
+			),
+		),
 		cel.Function("pick",
 			cel.Overload("pick_map_list",
 				[]*cel.Type{mapStringDyn, listStringType}, mapStringDyn,
