@@ -39,6 +39,43 @@ func TestAmbiguousSeparatorsRemainDistinct(t *testing.T) {
 	require.NotEqual(t, first, second)
 }
 
+func TestReadableIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		entityType string
+		id         map[string]any
+		expected   string
+	}{
+		{
+			"pod", "k8s.pod", map[string]any{"k8s.pod.uid": "pod-123"},
+			"urn:otel:entity:v1:k8s.pod:k8s.pod.uid=pod-123",
+		},
+		{
+			"multiple keys", "service", map[string]any{"service.namespace": "shop", "service.name": "checkout"},
+			"urn:otel:entity:v1:service:service.name=checkout,service.namespace=shop",
+		},
+		{
+			"reserved characters", "type:pod", map[string]any{"a,b=x": "a b+c/%?=#"},
+			"urn:otel:entity:v1:type%3Apod:a%2Cb%3Dx=a%20b%2Bc%2F%25%3F%3D%23",
+		},
+		{
+			"UTF-8", "example", map[string]any{"name": "café"},
+			"urn:otel:entity:v1:example:name=caf%C3%A9",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			actual, err := entityidentity.Identifier(tc.entityType, tc.id)
+			require.NoError(t, err)
+			require.Equal(t, tc.expected, actual)
+		})
+	}
+	first, err := entityidentity.Identifier("example", map[string]any{"uid": "same"})
+	require.NoError(t, err)
+	second, err := entityidentity.Identifier("example", map[string]any{"name": "same"})
+	require.NoError(t, err)
+	require.NotEqual(t, first, second)
+}
+
 func TestInvalidIdentity(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
