@@ -1,0 +1,36 @@
+receivers:
+  k8s_cluster:
+    auth_type: serviceAccount
+    metadata_collection_interval: 5m
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 384
+    spike_limit_mib: 96
+  batch:
+    timeout: 5s
+    send_batch_size: 256
+  filter/inspect_experiment:
+    error_mode: propagate
+    logs:
+      log_record:
+        - 'attributes["entity.description"]["k8s.namespace.name"] != "example"'
+exporters:
+  debug/experiment:
+    verbosity: detailed
+  otlp_http/platform:
+    endpoint: http://127.0.0.1:4318
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+service:
+  extensions: [health_check]
+  pipelines:
+    logs/entity_events:
+      receivers: [k8s_cluster]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_http/platform]
+    logs/inspect_experiment:
+      receivers: [k8s_cluster]
+      processors: [filter/inspect_experiment]
+      exporters: [debug/experiment]
