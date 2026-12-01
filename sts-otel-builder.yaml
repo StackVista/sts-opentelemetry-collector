@@ -16,6 +16,8 @@ connectors:
     path: ./connector/topologyconnector
 
 exporters:
+  - gomod: github.com/stackvista/sts-opentelemetry-collector/exporter/stslogarchiveexporter v0.0.0
+    path: ./exporter/stslogarchiveexporter
   - gomod: go.opentelemetry.io/collector/exporter/debugexporter v0.164.0
   - gomod: github.com/stackvista/sts-opentelemetry-collector/exporter/clickhousestsexporter v0.0.0
     path: ./exporter/clickhousestsexporter

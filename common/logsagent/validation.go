@@ -1,9 +1,11 @@
 package logsagent
 
 import (
+	"encoding"
 	"errors"
 	"fmt"
 	"math"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -18,6 +20,7 @@ type PipelineConfig struct {
 	OTELNativeExporterID string
 	ExportLifetime       time.Duration
 	RetryBound           time.Duration
+	DeliveryMode         string
 }
 
 // ValidatePipelineConfig requires explicitly authored bounds for configuration fixtures.
@@ -48,7 +51,19 @@ func ValidatePipelineConfig(conf *confmap.Conf) (PipelineConfig, error) {
 	}
 	enabledExtensions := service.strings("extensions", false)
 	extensions := root.object("extensions")
-	extensions.namedObject(cfg.ExtensionID, "controller extension")
+	controller := extensions.namedObject(cfg.ExtensionID, "controller extension")
+	durable := false
+	switch mode := controller.values["delivery_mode"]; mode {
+	case nil, "", "synchronous":
+	case "durable_queue":
+		durable = true
+		cfg.DeliveryMode = "durable_queue"
+		if discoveryEnabled(controller) || !fixedNative(controller) || cfg.OTELNativeExporterID == "" {
+			return PipelineConfig{}, errors.New("durable_queue requires fixed native delivery")
+		}
+	default:
+		return PipelineConfig{}, errors.New("delivery_mode must be synchronous or durable_queue")
+	}
 	if !slices.Contains(enabledExtensions, cfg.ExtensionID) {
 		return PipelineConfig{}, errors.New("controller extension must be enabled in service.extensions")
 	}
@@ -69,12 +84,20 @@ func ValidatePipelineConfig(conf *confmap.Conf) (PipelineConfig, error) {
 	filelog := receivers.namedObject(inputReceivers[0], "filelog receiver")
 	files := filelog.positiveInt("max_concurrent_files")
 	filelog.boolean("preserve_trailing_whitespaces", true)
-	filelog.object("retry_on_failure").boolean("enabled", false)
+	fileRetry := filelog.object("retry_on_failure")
+	fileRetry.boolean("enabled", durable)
+	if durable {
+		fileRetry.zeroDuration("max_elapsed_time")
+	}
 	storageID := filelog.text("storage")
 	if !componentType(storageID, "file_storage") || !slices.Contains(enabledExtensions, storageID) {
 		return PipelineConfig{}, errors.New("filelog storage must reference an enabled file_storage extension")
 	}
-	extensions.namedObject(storageID, "file storage extension").boolean("recreate", false)
+	checkpointStorage := extensions.namedObject(storageID, "file storage extension")
+	checkpointStorage.boolean("recreate", false)
+	if durable {
+		checkpointStorage.boolean("fsync", true)
+	}
 	if err != nil {
 		return PipelineConfig{}, err
 	}
@@ -85,7 +108,12 @@ func ValidatePipelineConfig(conf *confmap.Conf) (PipelineConfig, error) {
 	promtailBound := exporterBound(exporters.namedObject(cfg.PromtailExporterID, "Promtail-compatible exporter"))
 	var nativeBound time.Duration
 	if cfg.OTELNativeExporterID != "" {
-		nativeBound = exporterBound(exporters.namedObject(cfg.OTELNativeExporterID, "OTELNative exporter"))
+		nativeExporter := exporters.namedObject(cfg.OTELNativeExporterID, "OTELNative exporter")
+		if durable {
+			nativeBound = durableExporterBound(nativeExporter, extensions, enabledExtensions, storageID)
+		} else {
+			nativeBound = exporterBound(nativeExporter)
+		}
 	}
 	if err != nil {
 		return PipelineConfig{}, err
@@ -99,12 +127,63 @@ func ValidatePipelineConfig(conf *confmap.Conf) (PipelineConfig, error) {
 	return cfg, nil
 }
 
+func durableExporterBound(exporter, extensions configFields, enabled []string, checkpointID string) time.Duration {
+	timeout := exporter.duration("timeout")
+	retry := exporter.object("retry_on_failure")
+	retry.boolean("enabled", true)
+	retry.zeroDuration("max_elapsed_time")
+	initial := retry.duration("initial_interval")
+	interval := retry.duration("max_interval")
+	if initial > interval {
+		retry.fail("", "requires initial_interval <= max_interval")
+	}
+	retry.optionalNumber("multiplier", 1, math.MaxFloat64)
+	retry.optionalNumber("randomization_factor", 0, 1)
+	queue := exporter.object("sending_queue")
+	queue.boolean("enabled", true)
+	queue.boolean("wait_for_result", false)
+	queue.boolean("block_on_overflow", false)
+	queue.positiveInt("queue_size")
+	queue.positiveInt("num_consumers")
+	if sizer, exists := queue.values["sizer"]; exists && sizer != "requests" {
+		queue.fail("sizer", "must use requests")
+	}
+	if batch := queue.values["batch"]; batch != nil {
+		queue.fail("batch", "must be disabled")
+	}
+	storageID := queue.text("storage")
+	if !componentType(storageID, "file_storage") || storageID == checkpointID || !slices.Contains(enabled, storageID) {
+		queue.fail("storage", "must reference a separate enabled file_storage extension")
+	}
+	storage := extensions.namedObject(storageID, "delivery file storage")
+	storage.boolean("fsync", true)
+	storage.boolean("recreate", false)
+	directory := storage.text("directory")
+	if !filepath.IsAbs(directory) {
+		storage.fail("directory", "must be absolute")
+	}
+	checkpoint := extensions.namedObject(checkpointID, "checkpoint file storage")
+	if filepath.Clean(directory) == filepath.Clean(checkpoint.text("directory")) {
+		storage.fail("directory", "must differ from checkpoint storage")
+	}
+	return timeout
+}
+
 // ValidateEffectivePipelineConfig checks the Collector's defaulted, marshaled configuration.
 func ValidateEffectivePipelineConfig(conf *confmap.Conf) (PipelineConfig, error) {
+	return ValidatePipelineConfigSnapshot(conf, nil)
+}
+
+// ValidatePipelineConfigSnapshot also checks fields lost by effective marshaling.
+func ValidatePipelineConfigSnapshot(conf, unexpanded *confmap.Conf) (PipelineConfig, error) {
 	if conf == nil {
 		return ValidatePipelineConfig(nil)
 	}
 	values := conf.ToStringMap()
+	var authoredExporters map[string]any
+	if unexpanded != nil {
+		authoredExporters, _ = unexpanded.ToStringMap()["exporters"].(map[string]any)
+	}
 	extensions, _ := values["extensions"].(map[string]any)
 	for id, raw := range extensions {
 		if !componentType(id, "file_storage") {
@@ -128,6 +207,32 @@ func ValidateEffectivePipelineConfig(conf *confmap.Conf) (PipelineConfig, error)
 		// Only a present null in effective config proves configoptional disabled the queue.
 		if queue, exists := fields["sending_queue"]; exists && queue == nil {
 			fields["sending_queue"] = map[string]any{"enabled": false}
+		} else if queue, ok := fields["sending_queue"].(map[string]any); ok {
+			// A present effective Optional value proves the queue is enabled.
+			if _, explicit := queue["enabled"]; !explicit {
+				queue["enabled"] = true
+			}
+			if sizer, lost := queue["sizer"].(map[string]any); lost && len(sizer) == 0 && authoredExporters != nil {
+				// Pinned Queue.SizerType loses its private value during effective marshaling.
+				authored, _ := authoredExporters[id].(map[string]any)
+				authoredQueue, _ := authored["sending_queue"].(map[string]any)
+				if raw, present := authoredQueue["sizer"]; present {
+					queue["sizer"] = raw
+				} else {
+					queue["sizer"] = "requests"
+				}
+			}
+			for _, key := range []string{"sizer", "storage"} {
+				if raw := queue[key]; raw != nil {
+					value := reflect.New(reflect.TypeOf(raw))
+					value.Elem().Set(reflect.ValueOf(raw))
+					if marshaler, ok := value.Interface().(encoding.TextMarshaler); ok {
+						if text, err := marshaler.MarshalText(); err == nil {
+							queue[key] = string(text)
+						}
+					}
+				}
+			}
 		}
 	}
 	return ValidatePipelineConfig(confmap.NewFromStringMap(values))
@@ -420,6 +525,20 @@ func (c configFields) duration(key string) time.Duration {
 		c.fail(key, "must be an explicit positive duration within the time.Duration range")
 	}
 	return result
+}
+
+func (c configFields) zeroDuration(key string) {
+	switch value := c.values[key].(type) {
+	case time.Duration:
+		if value == 0 {
+			return
+		}
+	case string:
+		if duration, err := time.ParseDuration(value); err == nil && duration == 0 {
+			return
+		}
+	}
+	c.fail(key, "must be an explicit zero duration for unlimited retry")
 }
 
 func (c configFields) strings(key string, optional bool) []string {
