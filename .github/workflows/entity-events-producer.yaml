@@ -65,6 +65,8 @@ jobs:
           GOOS=linux GOARCH="$TARGET_ARCH" /tmp/entity-events-tools/builder --config builder.yaml
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build image and validate collector configuration
         env:
           PRODUCER: experiments/entity-events/producer
@@ -72,12 +74,14 @@ jobs:
           TARGET_ARCH: ${{ matrix.arch }}
         run: |
           cp "$PRODUCER/Dockerfile" "$DISTRIBUTION/Dockerfile"
-          docker build --platform "linux/$TARGET_ARCH" -t entity-events-producer:tested "$DISTRIBUTION"
+          docker buildx build --platform "linux/$TARGET_ARCH" --provenance=false \
+            --output "type=docker,dest=/tmp/image-$TARGET_ARCH.tar" \
+            -t entity-events-producer:tested "$DISTRIBUTION"
+          docker load -i "/tmp/image-$TARGET_ARCH.tar"
           docker run --rm --network none --platform "linux/$TARGET_ARCH" \
             -v "$PWD/$PRODUCER/validation.yaml:/conf/collector.yaml:ro" \
             entity-events-producer:tested validate --config=/conf/collector.yaml \
             --feature-gates=pkg.experimentalmetricmetadata.useEntityEventsSpecification
-          docker save entity-events-producer:tested -o "/tmp/image-$TARGET_ARCH.tar"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: entity-events-producer-image-${{ matrix.arch }}
