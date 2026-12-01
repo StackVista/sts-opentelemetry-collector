@@ -14,7 +14,7 @@ and applies the local additions. Downloaded upstream modules retain their licens
 The standalone builder replaces only the two patched modules. Product server and
 agent distributions remain on their existing module graphs.
 
-The dedicated workflow tests both modules, builds an amd64 BCI image, validates its
+The dedicated workflow tests both modules, builds amd64 and arm64 BCI images, validates their
 configuration, and uses the existing image pipeline to scan, sign and publish an
 experiment-specific tag. Secret scanning blocks publication; vulnerability
 findings use the shared pipeline's inform policy.

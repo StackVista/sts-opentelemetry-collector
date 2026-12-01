@@ -34,8 +34,12 @@ jobs:
           collect: workflows,actions,dependabot
 
   build:
-    name: Producer tests and amd64 image
+    name: Producer tests and image (${{ matrix.arch }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,25 +59,29 @@ jobs:
           GOWORK: "off"
           GOBIN: /tmp/entity-events-tools
           CGO_ENABLED: "0"
+          TARGET_ARCH: ${{ matrix.arch }}
         run: |
           go install go.opentelemetry.io/collector/cmd/builder@v0.164.0
-          /tmp/entity-events-tools/builder --config builder.yaml
+          GOOS=linux GOARCH="$TARGET_ARCH" /tmp/entity-events-tools/builder --config builder.yaml
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - name: Build image and validate collector configuration
         env:
           PRODUCER: experiments/entity-events/producer
           DISTRIBUTION: experiments/entity-events/scratch/producer-build/distribution
+          TARGET_ARCH: ${{ matrix.arch }}
         run: |
           cp "$PRODUCER/Dockerfile" "$DISTRIBUTION/Dockerfile"
-          docker build -t entity-events-producer:tested "$DISTRIBUTION"
-          docker run --rm --network none \
+          docker build --platform "linux/$TARGET_ARCH" -t entity-events-producer:tested "$DISTRIBUTION"
+          docker run --rm --network none --platform "linux/$TARGET_ARCH" \
             -v "$PWD/$PRODUCER/validation.yaml:/conf/collector.yaml:ro" \
             entity-events-producer:tested validate --config=/conf/collector.yaml \
             --feature-gates=pkg.experimentalmetricmetadata.useEntityEventsSpecification
-          docker save entity-events-producer:tested -o /tmp/image-amd64.tar
+          docker save entity-events-producer:tested -o "/tmp/image-$TARGET_ARCH.tar"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: entity-events-producer-image
-          path: /tmp/image-amd64.tar
+          name: entity-events-producer-image-${{ matrix.arch }}
+          path: /tmp/image-${{ matrix.arch }}.tar
           retention-days: 3
 
   publish:
@@ -90,13 +98,14 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: entity-events-producer-image
+          pattern: entity-events-producer-image-*
+          merge-multiple: true
           path: /tmp/entity-events-image
       - uses: StackVista/image-pipeline/.github/actions/scan-sign-push@79dd6718168651ffc846eed98c3c0cb646eb15a0 # v1.0.1
         with:
           image: ${{ env.IMAGE }}
           tags: experiment-entity-events-producer-${{ github.sha }}
-          arches: amd64
+          arches: amd64,arm64
           source-mode: tarball
           tarball-dir: /tmp/entity-events-image
           sarif-category-prefix: entity-events-producer
