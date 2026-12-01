@@ -1,0 +1,18 @@
+{
+  "schema_version": "archive-schema-v1",
+  "policy_version": "logs-v1",
+  "batch_id": "00000000-0000-0000-0000-000000000001",
+  "ingested_unix_nano": 1796039999123456789,
+  "rows": 1,
+  "files": [
+    {
+      "key": "installations/fixture/logs/2026-11-30/00000000-0000-0000-0000-000000000001/data-000000.parquet",
+      "sha256": "b95bc3cb5cbaa27bc52fd8cc4b408f413fad9f5ceadae3bb86fcd16aff53cd09",
+      "bytes": 4123,
+      "rows": 1,
+      "min_query_unix_nano": 1796039999123456789,
+      "max_query_unix_nano": 1796039999123456789,
+      "missing_query_times": 0
+    }
+  ]
+}

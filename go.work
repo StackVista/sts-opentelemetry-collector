@@ -6,6 +6,7 @@ use (
 	./connector/stsservicegraphconnector
 	./connector/topologyconnector
 	./exporter/clickhousestsexporter
+	./exporter/stslogarchiveexporter
 	./exporter/stskafkaexporter
 	./exporter/stsk8slogsexporter
 	./exporter/stsk8seventsexporter
