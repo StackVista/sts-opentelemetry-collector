@@ -3,6 +3,8 @@ package internal
 
 import (
 	"context"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -133,7 +135,7 @@ func TestProjectionHash_NilVsMissing(t *testing.T) {
 	require.NotEqual(t, h1, h2)
 }
 
-func TestShouldSend_KeyChangesWhenReferencedInputChanges(t *testing.T) {
+func TestShouldSend_ContentChangesWhenReferencedInputChanges(t *testing.T) {
 	ref := types.NewExpressionRefSummary(
 		types.EntityRefSummary{},
 		types.EntityRefSummary{},
@@ -152,20 +154,20 @@ func TestShouldSend_KeyChangesWhenReferencedInputChanges(t *testing.T) {
 		}),
 	}
 
-	send1 := d.ShouldSend("m1", settingsproto.METRICS, ctx, time.Minute)
+	send1 := d.ShouldSend("m1", settingsproto.METRICS, "element", ctx, time.Minute)
 	require.True(t, send1)
 
 	// Second call with same inputs -> should not Send (refresh window not reached)
-	send2 := d.ShouldSend("m1", settingsproto.METRICS, ctx, time.Minute)
+	send2 := d.ShouldSend("m1", settingsproto.METRICS, "element", ctx, time.Minute)
 	require.False(t, send2)
 
-	// Change a referenced input -> Key should change and Send
+	// A referenced input change must be sent.
 	ctx.Datapoint = NewDatapoint(map[string]any{"kind": "messaging"})
-	send3 := d.ShouldSend("m1", settingsproto.METRICS, ctx, time.Minute)
+	send3 := d.ShouldSend("m1", settingsproto.METRICS, "element", ctx, time.Minute)
 	require.True(t, send3)
 }
 
-func TestShouldSend_UnreferencedInputDoesNotChangeKey(t *testing.T) {
+func TestShouldSend_UnreferencedInputDoesNotTriggerSend(t *testing.T) {
 	ref := types.NewExpressionRefSummary(
 		types.EntityRefSummary{},
 		types.EntityRefSummary{},
@@ -182,16 +184,16 @@ func TestShouldSend_UnreferencedInputDoesNotChangeKey(t *testing.T) {
 		Metric:   NewMetric("ignored", "ignored", "ignored"),
 	}
 
-	send1 := d.ShouldSend("m1", settingsproto.METRICS, ctx, time.Minute)
+	send1 := d.ShouldSend("m1", settingsproto.METRICS, "element", ctx, time.Minute)
 	require.True(t, send1)
 
-	send2 := d.ShouldSend("m1", settingsproto.METRICS, ctx, time.Minute)
+	send2 := d.ShouldSend("m1", settingsproto.METRICS, "element", ctx, time.Minute)
 	require.False(t, send2)
 
 	// Change unreferenced var
 	ctx.Metric.cachedMap["name"] = "changed"
 
-	send3 := d.ShouldSend("m1", settingsproto.METRICS, ctx, time.Minute)
+	send3 := d.ShouldSend("m1", settingsproto.METRICS, "element", ctx, time.Minute)
 	require.False(t, send3, "unreferenced input must not trigger send")
 }
 
@@ -202,18 +204,54 @@ func TestShouldSend_RefreshAfterThreshold(t *testing.T) {
 	d := newDedup(t, 0.5, refSummaries)
 	ctx := &ExpressionEvalContext{Resource: NewResource(map[string]any{"a": 1})}
 
-	send1 := d.ShouldSend("m1", settingsproto.TRACES, ctx, ttl)
+	send1 := d.ShouldSend("m1", settingsproto.TRACES, "element", ctx, ttl)
 	require.True(t, send1)
 
 	// Immediately should not Send again
-	send2 := d.ShouldSend("m1", settingsproto.TRACES, ctx, ttl)
+	send2 := d.ShouldSend("m1", settingsproto.TRACES, "element", ctx, ttl)
 	require.False(t, send2)
 
 	// Wait past refresh threshold (cacheTTL*refreshFraction)
 	time.Sleep(ttl/2 + 20*time.Millisecond)
 
-	send3 := d.ShouldSend("m1", settingsproto.TRACES, ctx, ttl)
+	send3 := d.ShouldSend("m1", settingsproto.TRACES, "element", ctx, ttl)
 	require.True(t, send3)
+}
+
+func TestShouldSend_IdentityIsolationAndInvalidation(t *testing.T) {
+	summary := types.ExpressionRefSummary{}
+	d := newDedup(t, 0.5, map[settingsproto.OtelInputSignal]map[string]*types.ExpressionRefSummary{
+		settingsproto.LOGS:    {"mapping-a": &summary, "mapping-b": &summary},
+		settingsproto.METRICS: {"mapping-a": &summary},
+	})
+	ctx := &ExpressionEvalContext{}
+	require.True(t, d.ShouldSend("mapping-a", settingsproto.LOGS, "alpha", ctx, time.Minute))
+	require.True(t, d.ShouldSend("mapping-a", settingsproto.LOGS, "beta", ctx, time.Minute))
+	require.True(t, d.ShouldSend("mapping-b", settingsproto.LOGS, "alpha", ctx, time.Minute))
+	require.True(t, d.ShouldSend("mapping-a", settingsproto.METRICS, "alpha", ctx, time.Minute))
+	require.False(t, d.ShouldSend("mapping-a", settingsproto.METRICS, "alpha", ctx, time.Minute))
+
+	d.Invalidate("mapping-a", "alpha")
+	require.False(t, d.ShouldSend("mapping-a", settingsproto.LOGS, "beta", ctx, time.Minute))
+	require.False(t, d.ShouldSend("mapping-b", settingsproto.LOGS, "alpha", ctx, time.Minute))
+	require.True(t, d.ShouldSend("mapping-a", settingsproto.METRICS, "alpha", ctx, time.Minute),
+		"deletion must invalidate the element regardless of its previous signal")
+}
+
+func TestShouldSend_ConcurrentDuplicates(t *testing.T) {
+	d := newDedup(t, 0.5, newExpressionRefSummaryForSignal(settingsproto.LOGS, "mapping", types.ExpressionRefSummary{}))
+	ctx := &ExpressionEvalContext{}
+	var sends atomic.Int32
+	var workers sync.WaitGroup
+	for range 32 {
+		workers.Go(func() {
+			if d.ShouldSend("mapping", settingsproto.LOGS, "alpha", ctx, time.Minute) {
+				sends.Add(1)
+			}
+		})
+	}
+	workers.Wait()
+	require.EqualValues(t, 1, sends.Load())
 }
 
 func TestProjectionHash_DifferentLogBodiesProduceDifferentHashes(t *testing.T) {
@@ -263,10 +301,10 @@ func TestShouldSend_DifferentLogRecordsNotDeduplicated(t *testing.T) {
 		Log:      NewLog("event2", map[string]any{"kind": "WorkloadPolicy", "metadata": map[string]any{"name": "policy-b"}}, nil),
 	}
 
-	send1 := d.ShouldSend("m1", settingsproto.LOGS, ctx1, time.Minute)
+	send1 := d.ShouldSend("m1", settingsproto.LOGS, "element", ctx1, time.Minute)
 	require.True(t, send1, "first log record should be sent")
 
-	send2 := d.ShouldSend("m1", settingsproto.LOGS, ctx2, time.Minute)
+	send2 := d.ShouldSend("m1", settingsproto.LOGS, "element", ctx2, time.Minute)
 	require.True(t, send2, "second log record with different body should also be sent")
 }
 
