@@ -206,3 +206,57 @@ func readExperimentFile(t *testing.T, directory, relative string) []byte {
 	require.NoError(t, err)
 	return payload
 }
+
+func TestEntityEventsPodBodyProfile(t *testing.T) {
+	packDir, fixtureDir := os.Getenv("ENTITY_EVENTS_STACKPACK_DIR"), os.Getenv("ENTITY_EVENTS_FIXTURE_DIR")
+	if packDir == "" || fixtureDir == "" {
+		t.Skip("requires local experiment StackPack and fixtures")
+	}
+	var mapping settingsproto.OtelComponentMapping
+	loadExperimentMapping(t, packDir, "settings/component-mappings/entities.sty", &mapping)
+	ctx := context.Background()
+	cache := makeMeteredCacheSettings(100, time.Minute)
+	evaluator, err := NewCELEvaluator(ctx, cache)
+	require.NoError(t, err)
+	mapper := NewMapper(ctx, cache, cache)
+	for _, tc := range []struct {
+		name, profile string
+		body          any
+		accepted      bool
+	}{
+		{"supported", "k8s.pod.resource.v1", map[string]any{"apiVersion": "v1", "kind": "Pod", "spec": map[string]any{"nodeName": "worker"}, "status": map[string]any{"phase": "Running", "podIP": "10.0.0.1"}}, true},
+		{"unmarked", "", map[string]any{"kind": "Pod", "apiVersion": "v1"}, false},
+		{"unsupported", "future.v2", map[string]any{"kind": "Pod", "apiVersion": "v1"}, false},
+		{"malformed", "k8s.pod.resource.v1", "not a resource", false},
+		{"absent", "", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logs, err := (&plog.JSONUnmarshaler{}).UnmarshalLogs(readExperimentFile(t, fixtureDir, "no-relationships.json"))
+			require.NoError(t, err)
+			record := logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+			if tc.profile != "" {
+				record.Attributes().PutStr("suse.entity.body.profile", tc.profile)
+			}
+			if tc.body != nil {
+				require.NoError(t, record.Body().FromRaw(tc.body))
+			}
+			results := ConvertLogToTopologyStreamMessage(ctx, zaptest.NewLogger(t), evaluator, NewNoopDeduplicator(), mapper, logs, []settingsproto.OtelComponentMapping{mapping}, nil, 1000, &noopMetrics{})
+			require.Len(t, results, 1)
+			data := results[0].Message.GetTopologyStreamRepeatElementsData()
+			require.Empty(t, data.Errors)
+			require.Len(t, data.Components, 1)
+			component := data.Components[0]
+			if tc.accepted {
+				require.Equal(t, tc.body, component.ResourceDefinition.AsMap()["resource"])
+				require.Equal(t, "Running", component.StatusData.AsMap()["phase"])
+				require.Equal(t, "10.0.0.1", component.StatusData.AsMap()["podIP"])
+				require.Equal(t, map[string]any{"k8s.pod.uid": "pod-demo"}, component.ResourceDefinition.AsMap()["entity"].(map[string]any)["id"])
+				require.Contains(t, component.Tags, "otel.entity.pod.has-resource-body:true")
+			} else {
+				require.Equal(t, map[string]any{"k8s.pod.name": "checkout"}, component.ResourceDefinition.AsMap())
+				require.Empty(t, component.StatusData.AsMap())
+				require.Contains(t, component.Tags, "otel.entity.pod.has-resource-body:false")
+			}
+		})
+	}
+}
