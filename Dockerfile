@@ -1,5 +1,5 @@
 # renovate: datasource=docker depName=registry.suse.com/bci/bci-micro
-ARG BASE_IMAGE=registry.suse.com/bci/bci-micro:15.7@sha256:9a8e3bccfa287de7a3f5521caaac50e524c56779616be7af24c0ed537ccb4b1b
+ARG BASE_IMAGE=registry.suse.com/bci/bci-micro:15.7@sha256:8415009d94ac3f2e919c941e57d086cb710a93cbfac3a42a647b546c74fc9a05
 
 FROM --platform=$BUILDPLATFORM registry.suse.com/bci/golang:1.27.4@sha256:aab9e6c4d40ccb3b465c2d32d328b6c55740c1aeb3e4c1eb4cd380e00b222601 AS builder
 # Build only with this image's compiler; a go.work bump waits for a matching builder.
