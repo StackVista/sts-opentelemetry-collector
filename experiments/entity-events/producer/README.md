@@ -23,3 +23,13 @@ Relationship descriptors follow the detailed OTel entity-events schema:
 `relationship.type`, target `entity.type`, and the complete target `entity.id` map.
 Each state carries the current relationship set; omitted relationships mean none.
 Legacy event encoding remains unchanged.
+
+## Optional pod resource body
+
+`emit_pod_resource_body: true` includes an allowlisted Pod resource in the entity
+state LogRecord body, marked by `suse.entity.body.profile=k8s.pod.resource.v1`.
+It preserves configuration and runtime status needed for the experiment's drawers.
+It excludes annotations, environment variables, commands, arguments and free-text
+container messages. Bodies above 64 KiB are omitted without dropping the entity.
+The option defaults to false. This profile is an experiment extension, not an
+OpenTelemetry entity-events body convention.

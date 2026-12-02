@@ -1,5 +1,6 @@
 receivers:
   k8s_cluster:
+    emit_pod_resource_body: true
     auth_type: serviceAccount
     metadata_collection_interval: 5m
 processors:
