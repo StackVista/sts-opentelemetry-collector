@@ -3,6 +3,12 @@
     {
       "schemaUrl": "https://example.org/resource-schema",
       "resource": {
+        "entityRefs": [{
+          "schemaUrl": "https://example.org/entity-schema",
+          "type": "k8s.namespace",
+          "idKeys": ["k8s.cluster.name", "k8s.namespace.name"],
+          "descriptionKeys": []
+        }],
         "droppedAttributesCount": 4,
         "attributes": [
           {

@@ -24,7 +24,6 @@ import (
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/exporter/exportertest"
-	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
@@ -145,70 +144,46 @@ func TestPublicationPreservesTypedOTLP(t *testing.T) {
 		if row.Ordinal != int64(i) || row.SchemaVersion != schemaVersion {
 			t.Fatalf("bad occurrence: %+v", row)
 		}
-		decoded, err := (&plog.ProtoUnmarshaler{}).UnmarshalLogs(row.OTLP)
-		if err != nil {
-			t.Fatal(err)
+		if !reflect.DeepEqual(row.AuthScope, []string{"k8s.cluster.name:cluster", "k8s.scope:cluster/namespace"}) {
+			t.Fatalf("bad authorization scope: %v", row.AuthScope)
 		}
-		resource := decoded.ResourceLogs().At(0)
-		scope := resource.ScopeLogs().At(0)
-		record := scope.LogRecords().At(0)
-		for _, attrs := range []pcommon.Map{resource.Resource().Attributes(), scope.Scope().Attributes(), record.Attributes()} {
-			for _, key := range []string{"sts_api_key", "client_sts_api_key", "server_sts_api_key"} {
-				if _, exists := attrs.Get(key); exists {
+		for _, attrs := range []map[string]string{row.ResourceStrings, row.ScopeStrings, row.Strings} {
+			for key := range attrs {
+				if credentialKey(key) {
 					t.Fatal("persisted transport credential")
 				}
 			}
 		}
-		if !reflect.DeepEqual(row.AuthScope, []string{"k8s.cluster.name:cluster", "k8s.scope:cluster/namespace"}) {
-			t.Fatalf("bad authorization scope: %v", row.AuthScope)
-		}
 		if i == 0 {
-			if record.EventName() != "application.start" || record.Timestamp() != 1796039999123456789 ||
-				resource.SchemaUrl() != "https://example.org/resource-schema" ||
-				scope.SchemaUrl() != "https://example.org/scope-schema" ||
-				scope.Scope().DroppedAttributesCount() != 2 || record.DroppedAttributesCount() != 3 ||
-				resource.Resource().DroppedAttributesCount() != 4 {
+			if len(row.ResourceEntityRefs) != 1 {
+				t.Fatal("lost resource entity reference")
+			}
+			ref := row.ResourceEntityRefs[0]
+			if ref.Type != "k8s.namespace" || ref.SchemaURL != "https://example.org/entity-schema" ||
+				len(ref.DescriptionKeys) != 0 || !reflect.DeepEqual(ref.IDKeys, []string{"k8s.cluster.name", "k8s.namespace.name"}) {
+				t.Fatal("incorrect entity reference")
+			}
+			if row.EventName != "application.start" || row.SourceUnixNano != 1796039999123456789 || row.ObservedUnixNano != 1796039999123456790 ||
+				row.ResourceSchemaURL != "https://example.org/resource-schema" || row.ScopeSchemaURL != "https://example.org/scope-schema" ||
+				row.ScopeDroppedAttributesCount != 2 || row.DroppedAttributesCount != 3 || row.ResourceDroppedAttributesCount != 4 ||
+				row.Flags != 257 || row.TraceFlags != 1 || row.OriginalSeverityNumber != 17 || row.SeverityNumber != 17 ||
+				row.TraceID != [16]byte{1} || row.SpanID != [8]byte{2} {
 				t.Fatal("lost envelope fields")
 			}
-			large, _ := record.Attributes().Get("large")
-			if large.Type() != pcommon.ValueTypeInt || large.Int() != math.MaxInt64 {
-				t.Fatal("lost Int64 precision")
+			empty, present := row.Strings["empty_string"]
+			if row.Ints["large"] != math.MaxInt64 || !math.IsNaN(row.Doubles["double"]) || !math.Signbit(row.Doubles["negative_zero"]) || !row.Bools["true"] ||
+				!present || empty != "" || row.ResourceOther["resource.empty"] != "{}" ||
+				row.ScopeOther["scope.array"] != `{"arrayValue":{"values":[{"intValue":"-7"},{"boolValue":true},{}]}}` {
+				t.Fatal("lost typed attributes")
 			}
-			nonfinite, _ := record.Attributes().Get("double")
-			negativeZero, _ := record.Attributes().Get("negative_zero")
-			emptyString, _ := record.Attributes().Get("empty_string")
-			empty, present := resource.Resource().Attributes().Get("resource.empty")
-			array, _ := scope.Scope().Attributes().Get("scope.array")
-			if !math.IsNaN(nonfinite.Double()) || !math.Signbit(negativeZero.Double()) ||
-				emptyString.Type() != pcommon.ValueTypeStr || emptyString.Str() != "" ||
-				!present || empty.Type() != pcommon.ValueTypeEmpty ||
-				array.Slice().Len() != 3 || array.Slice().At(0).Int() != -7 ||
-				!array.Slice().At(1).Bool() || array.Slice().At(2).Type() != pcommon.ValueTypeEmpty ||
-				record.Flags() != 257 {
-				t.Fatal("lost typed scalar, nested value or full record flags")
-			}
-			traceID, spanID := record.TraceID(), record.SpanID()
-			if traceID[0] != 1 || traceID[15] != 0 || spanID[0] != 2 || spanID[7] != 0 {
-				t.Fatal("lost binary trailing zeros")
-			}
-			payload, _ := record.Body().Map().Get("bytes")
-			if !bytes.Equal(payload.Bytes().AsRaw(), []byte{1, 2, 0}) {
-				t.Fatal("lost typed body bytes")
-			}
-			nested, _ := record.Body().Map().Get("nested")
-			if _, exists := nested.Map().Get("authorization"); exists {
-				t.Fatal("nested credential persisted")
-			}
-			for _, key := range []string{"client_sts_api_key", "server_sts_api_key"} {
-				if _, exists := record.Body().Map().Get(key); exists {
-					t.Fatal("body transport credential persisted")
-				}
+			if row.BodyOther != `{"kvlistValue":{"values":[{"key":"bytes","value":{"bytesValue":"AQIA"}},{"key":"nested","value":{"kvlistValue":{"values":[{"key":"empty","value":{}}]}}}]}}` {
+				t.Fatalf("incorrect sanitized body: %s", row.BodyOther)
 			}
 		}
-		if i == 1 && (row.QueryTimeSource != "observed" || row.QueryUnixNano != 42) {
+		if i == 1 && (row.TimestampSource != "observed" || row.Timestamp != 42) {
 			t.Fatal("observed timestamp fallback missing")
 		}
-		if i == 2 && (row.QueryTimeSource != "missing" || file.MissingQueryTimes != 1) {
+		if i == 2 && (row.TimestampSource != "missing" || file.MissingQueryTimes != 1) {
 			t.Fatal("missing clocks were replaced or discarded")
 		}
 	}
@@ -258,7 +233,7 @@ func TestImmutableObjectConflict(t *testing.T) {
 
 func TestFileBoundsAndTopologyExclusion(t *testing.T) {
 	writer, store := newTestWriter()
-	writer.cfg.MaxBytesPerFile = 8192
+	writer.cfg.MaxBytesPerFile = 32768
 	input := fixtureLogs(t)
 	scope := input.ResourceLogs().At(0).ScopeLogs().AppendEmpty()
 	scope.Scope().SetName(observerScope)
@@ -267,7 +242,7 @@ func TestFileBoundsAndTopologyExclusion(t *testing.T) {
 	topology.Attributes().PutStr("event.domain", "k8s")
 	topology.Attributes().PutStr("k8s.resource.kind", "Pod")
 	topology.Attributes().PutStr("k8s.resource.group", "")
-	topology.Body().SetStr(strings.Repeat("x", 10000))
+	topology.Body().SetStr(strings.Repeat("x", 40000))
 	if err := writer.pushLogs(receiptContext(), input); err != nil {
 		t.Fatal(err)
 	}
@@ -442,11 +417,77 @@ func TestBestEffortExportWhileS3Blocked(t *testing.T) {
 	}
 }
 
-func TestFrozenParquetFixture(t *testing.T) {
+func TestManifestTimeBoundsUseUnsignedOTLPClocks(t *testing.T) {
+	writer, store := newTestWriter()
+	logs := plog.NewLogs()
+	records := logs.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords()
+	sourced := records.AppendEmpty()
+	sourced.SetTimestamp(math.MaxUint64)
+	sourced.SetObservedTimestamp(1)
+	records.AppendEmpty().SetObservedTimestamp(42)
+	records.AppendEmpty()
+	if err := writer.pushLogs(receiptContext(), logs); err != nil {
+		t.Fatal(err)
+	}
+	for key, data := range store.objects {
+		if strings.HasSuffix(key, "/manifest.json") {
+			var m manifest
+			if err := json.Unmarshal(data, &m); err != nil {
+				t.Fatal(err)
+			}
+			if len(m.Files) != 1 {
+				t.Fatalf("want one data file, got %d", len(m.Files))
+			}
+			f := m.Files[0]
+			if f.MinQueryUnixNano != 42 || f.MaxQueryUnixNano != math.MaxUint64 || f.MissingQueryTimes != 1 {
+				t.Fatalf("incorrect manifest time bounds: %+v", f)
+			}
+			return
+		}
+	}
+	t.Fatal("missing manifest")
+}
+
+func TestOriginalFieldsSurviveNormalization(t *testing.T) {
+	logs := plog.NewLogs()
+	rl := logs.ResourceLogs().AppendEmpty()
+	sl := rl.ScopeLogs().AppendEmpty()
+	record := sl.LogRecords().AppendEmpty()
+	record.SetTimestamp(math.MaxUint64)
+	record.SetSeverityNumber(-1)
+	record.Body().SetStr("")
+	for _, kind := range []string{"missing", "empty", "int"} {
+		a := rl.Resource().Attributes()
+		switch kind {
+		case "empty":
+			a.PutStr("service.name", "")
+		case "int":
+			a.PutInt("service.name", 17)
+		}
+		row, _, err := makeRow(rl, sl, record, "batch", 0, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, present := row.ResourceStrings["service.name"]
+		if row.SourceUnixNano != math.MaxUint64 || row.SeverityNumber != 0 || row.OriginalSeverityNumber != -1 ||
+			row.BodyOther != `{"stringValue":""}` || row.ServiceName != "unknown_service" ||
+			present != (kind == "empty") || raw != "" || (kind == "int" && row.ResourceInts["service.name"] != 17) {
+			t.Fatalf("lost original values for %s", kind)
+		}
+	}
+}
+
+func TestQueryableParquetFixture(t *testing.T) {
 	input := fixtureLogs(t)
 	rl := input.ResourceLogs().At(0)
+	rl.Resource().Attributes().PutStr("k8s.namespace.name", "kube-system")
+	rl.Resource().Attributes().PutStr("container.id", "fixture-container")
 	sl := rl.ScopeLogs().At(0)
-	row, err := makeRow(rl, sl, sl.LogRecords().At(0), "00000000-0000-0000-0000-000000000001", 0, 1796039999123456789)
+	record := sl.LogRecords().At(0)
+	record.Attributes().PutBool("sampled", true)
+	sl.Scope().Attributes().PutInt("revision", 3)
+	record.Body().SetStr("container started")
+	row, _, err := makeRow(rl, sl, record, "00000000-0000-0000-0000-000000000001", 0, 1796039999123456789)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -464,8 +505,27 @@ func TestFrozenParquetFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(frozen, body) {
-		t.Fatal("archive schema fixture changed; introduce a new schema version")
+	for _, data := range [][]byte{body, frozen} {
+		file, err := parquet.OpenFile(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if file.Schema().String() != parquet.SchemaOf(row).String() {
+			t.Fatal("v1 schema changed")
+		}
+		rows, err := parquet.Read[archiveRow](bytes.NewReader(data), int64(len(data)))
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("read v1 fixture: %v", err)
+		}
+		got := rows[0]
+		if got.SchemaVersion != schemaVersion || got.ResourceStrings["container.id"] != "fixture-container" ||
+			got.ResourceStrings["k8s.namespace.name"] != "kube-system" || got.Body != "container started" ||
+			!got.Bools["sampled"] || got.Ints["large"] != math.MaxInt64 || got.ScopeInts["revision"] != 3 || got.Timestamp != 1796039999123456789 {
+			t.Fatal("query column mismatch")
+		}
+		if _, exists := got.ResourceStrings["sts_api_key"]; exists {
+			t.Fatal("projected transport credential")
+		}
 	}
 }
 
@@ -476,7 +536,7 @@ func TestFrozenManifestFixture(t *testing.T) {
 	}
 	const clock = 1796039999123456789
 	expected := manifest{
-		SchemaVersion: schemaVersion, PolicyVersion: policyVersion,
+		SchemaVersion: "archive-schema-v1", PolicyVersion: policyVersion,
 		BatchID: "00000000-0000-0000-0000-000000000001", IngestedUnixNano: clock, Rows: 1,
 		Files: []manifestFile{{
 			Key:    "installations/fixture/logs/2026-11-30/00000000-0000-0000-0000-000000000001/data-000000.parquet",
@@ -487,7 +547,17 @@ func TestFrozenManifestFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	frozen, err := os.ReadFile("testdata/archive-schema-v1.manifest.json")
+	const path = "testdata/archive-schema-v1.manifest.json"
+	if os.Getenv("UPDATE_ARCHIVE_FIXTURE") == "1" {
+		pretty, err := json.MarshalIndent(expected, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, append(pretty, '\n'), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	frozen, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}

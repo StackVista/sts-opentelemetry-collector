@@ -14,6 +14,7 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/google/uuid"
 	lru "github.com/hashicorp/golang-lru/v2"
+	"github.com/stackvista/sts-opentelemetry-collector/exporter/clickhousestsexporter/logfields"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -102,7 +103,7 @@ type logRow struct {
 	resource          *logResourceModel
 	scopeName         string
 	scopeVersion      string
-	scopeAttributes   typedAttributes
+	scopeAttributes   logfields.Attributes
 	traceID           string
 	spanID            string
 	traceFlags        uint8
@@ -111,7 +112,7 @@ type logRow struct {
 	eventName         string
 	body              string
 	bodyOther         string
-	logAttributes     typedAttributes
+	logAttributes     logfields.Attributes
 }
 
 func (e *LogsExporter) PushLogsData(ctx context.Context, ld plog.Logs) error {
@@ -158,7 +159,7 @@ func (e *LogsExporter) insertResources(ctx context.Context, resources []*logReso
 	for _, resource := range pending {
 		attrs := resource.attributes
 		if err := batch.Append(
-			now, resource.resourceRef, attrs.strings, attrs.ints, attrs.doubles, attrs.bools, attrs.other, resource.authScope,
+			now, resource.resourceRef, attrs.Strings, attrs.Ints, attrs.Doubles, attrs.Bools, attrs.Other, resource.authScope,
 		); err != nil {
 			_ = batch.Abort()
 			return fmt.Errorf("append resource: %w", err)
@@ -182,10 +183,10 @@ func (e *LogsExporter) insertLogs(ctx context.Context, rows []logRow) error {
 		scope, record := row.scopeAttributes, row.logAttributes
 		if err := batch.Append(
 			row.sourceTimestamp, row.observedTimestamp, row.resource.resourceRef, row.resource.serviceName,
-			row.scopeName, row.scopeVersion, scope.strings, scope.ints, scope.doubles, scope.bools, scope.other,
+			row.scopeName, row.scopeVersion, scope.Strings, scope.Ints, scope.Doubles, scope.Bools, scope.Other,
 			row.traceID, row.spanID, row.traceFlags, row.severityText, row.severityNumber,
 			row.eventName, row.body, row.bodyOther,
-			record.strings, record.ints, record.doubles, record.bools, record.other, row.resource.authScope,
+			record.Strings, record.Ints, record.Doubles, record.Bools, record.Other, row.resource.authScope,
 		); err != nil {
 			_ = batch.Abort()
 			return fmt.Errorf("append log: %w", err)
@@ -241,7 +242,7 @@ resourceLoop:
 		for j := 0; j < resourceLogs.ScopeLogs().Len(); j++ {
 			scopeLogs := resourceLogs.ScopeLogs().At(j)
 			scope := scopeLogs.Scope()
-			var scopeAttributes typedAttributes
+			var scopeAttributes logfields.Attributes
 			for k := 0; k < scopeLogs.LogRecords().Len(); k++ {
 				record := scopeLogs.LogRecords().At(k)
 				if record.Timestamp() == 0 && record.ObservedTimestamp() == 0 {
@@ -256,29 +257,24 @@ resourceLoop:
 						continue resourceLoop
 					}
 				}
-				if scopeAttributes.strings == nil {
-					scopeAttributes, err = encodeLogAttributes(scope.Attributes())
+				if scopeAttributes.Strings == nil {
+					scopeAttributes, err = logfields.EncodeAttributes(scope.Attributes())
 					if err != nil {
 						stats.reject(ld, i, j, -1, fmt.Errorf("resource group %d scope group %d: %w", i, j, err))
 						continue scopeLoop
 					}
 				}
-				attributes, err := encodeLogAttributes(record.Attributes())
+				attributes, err := logfields.EncodeAttributes(record.Attributes())
 				if err != nil {
 					stats.reject(ld, i, j, k, fmt.Errorf("resource group %d scope group %d record %d: %w", i, j, k, err))
 					continue
 				}
-				body, bodyOther := "", ""
-				if record.Body().Type() == pcommon.ValueTypeStr && record.Body().Str() != "" {
-					body = record.Body().Str()
-				} else if record.Body().Type() != pcommon.ValueTypeEmpty {
-					bodyOther, err = encodeLogAnyValue(record.Body())
-					if err != nil {
-						stats.reject(ld, i, j, k, fmt.Errorf("resource group %d scope group %d record %d body: %w", i, j, k, err))
-						continue
-					}
+				body, bodyOther, err := logfields.Body(record.Body())
+				if err != nil {
+					stats.reject(ld, i, j, k, fmt.Errorf("resource group %d scope group %d record %d body: %w", i, j, k, err))
+					continue
 				}
-				severity, clamped := severityNumber(record.SeverityNumber())
+				severity, clamped := logfields.SeverityNumber(record.SeverityNumber())
 				if clamped {
 					stats.severityClamped++
 				}
@@ -300,13 +296,6 @@ resourceLoop:
 		}
 	}
 	return rows, resources, stats, stats.diagnostics
-}
-
-func severityNumber(n plog.SeverityNumber) (uint8, bool) {
-	if n < plog.SeverityNumberUnspecified || n > plog.SeverityNumberFatal4 {
-		return uint8(plog.SeverityNumberUnspecified), true
-	}
-	return uint8(n), false
 }
 
 func attributesToMap(attributes pcommon.Map) map[string]string {
