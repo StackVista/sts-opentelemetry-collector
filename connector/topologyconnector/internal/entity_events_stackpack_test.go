@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -92,8 +93,8 @@ func TestEntityEventsStackPackFixtures(t *testing.T) {
 				pod := components[podID]
 				require.NotNil(t, pod)
 				require.Equal(t, "checkout", pod.Name)
-				require.Contains(t, pod.ResourceDefinition.AsMap(), "example.obsolete")
-				require.Contains(t, pod.ResourceDefinition.AsMap(), "example.nested")
+				require.Contains(t, experimentDescription(t, pod), "example.obsolete")
+				require.Contains(t, experimentDescription(t, pod), "example.nested")
 				require.Equal(t, "k8s.pod", pod.TypeName)
 				require.Contains(t, pod.Tags, "otel.entity.type:k8s.pod")
 				require.Contains(t, components[namespaceID].Tags, "k8s.namespace.phase:active")
@@ -106,12 +107,12 @@ func TestEntityEventsStackPackFixtures(t *testing.T) {
 				require.ElementsMatch(t, []string{namespaceID, nodeID}, targets)
 			case "display-names.json":
 				for _, expected := range []struct{ kind, key, value, name string }{
-					{"k8s.replicaset", "k8s.replicaset.uid", "names-workload", "checkout-65bc"},
-					{"container", "container.id", "names-container", "checkout-pod / api"},
-					{"container", "container.id", "names-container-no-pod", "worker"},
+					{"k8s.replicaset", "k8s.replicaset.uid", "names-workload", id("k8s.replicaset", "k8s.replicaset.uid", "names-workload")},
+					{"container", "container.id", "names-container", id("container", "container.id", "names-container")},
+					{"container", "container.id", "names-container-no-pod", id("container", "container.id", "names-container-no-pod")},
 					{"custom.worker", "worker.id", "names-generic", "Worker 17"},
 					{"custom.worker", "worker.id", "names-fallback", id("custom.worker", "worker.id", "names-fallback")},
-					{"k8s.pod", "k8s.pod.uid", "names-precedence", "own-pod"},
+					{"k8s.pod", "k8s.pod.uid", "names-precedence", "generic-name"},
 				} {
 					component := components[id(expected.kind, expected.key, expected.value)]
 					require.NotNil(t, component)
@@ -121,7 +122,7 @@ func TestEntityEventsStackPackFixtures(t *testing.T) {
 			case "updated.json":
 				require.NotNil(t, components[podID])
 				require.Equal(t, "checkout-renamed", components[podID].Name)
-				require.NotContains(t, components[podID].ResourceDefinition.AsMap(), "example.obsolete")
+				require.NotContains(t, experimentDescription(t, components[podID]), "example.obsolete")
 				require.Equal(t, namespaceID, relations[0].TargetIdentifier)
 			case "upstream-namespace.yaml":
 				upstreamID := id("k8s.namespace", "k8s.namespace.uid", "entity-id")
@@ -170,7 +171,7 @@ func loadExperimentMapping(t *testing.T, directory, relative string, mapping any
 		for key, value := range output {
 			switch value := value.(type) {
 			case string:
-				if key != "target" {
+				if key != "target" && key != "pattern" {
 					output[key] = wrap(value)
 				}
 			case map[string]any:
@@ -207,7 +208,16 @@ func readExperimentFile(t *testing.T, directory, relative string) []byte {
 	return payload
 }
 
-func TestEntityEventsPodBodyProfile(t *testing.T) {
+func experimentDescription(t *testing.T, component *topostreamv1.TopologyStreamComponent) map[string]any {
+	t.Helper()
+	entity, ok := component.ResourceDefinition.AsMap()["entity"].(map[string]any)
+	require.True(t, ok)
+	description, ok := entity["description"].(map[string]any)
+	require.True(t, ok)
+	return description
+}
+
+func TestEntityEventsGenericContract(t *testing.T) {
 	packDir, fixtureDir := os.Getenv("ENTITY_EVENTS_STACKPACK_DIR"), os.Getenv("ENTITY_EVENTS_FIXTURE_DIR")
 	if packDir == "" || fixtureDir == "" {
 		t.Skip("requires local experiment StackPack and fixtures")
@@ -220,23 +230,25 @@ func TestEntityEventsPodBodyProfile(t *testing.T) {
 	require.NoError(t, err)
 	mapper := NewMapper(ctx, cache, cache)
 	for _, tc := range []struct {
-		name, profile string
-		body          any
-		accepted      bool
+		name      string
+		body      any
+		hasStatus bool
 	}{
-		{"supported", "k8s.pod.resource.v1", map[string]any{"apiVersion": "v1", "kind": "Pod", "spec": map[string]any{"nodeName": "worker"}, "status": map[string]any{"phase": "Running", "podIP": "10.0.0.1"}}, true},
-		{"unmarked", "", map[string]any{"kind": "Pod", "apiVersion": "v1"}, false},
-		{"unsupported", "future.v2", map[string]any{"kind": "Pod", "apiVersion": "v1"}, false},
-		{"malformed", "k8s.pod.resource.v1", "not a resource", false},
-		{"absent", "", nil, false},
+		{"structured status", map[string]any{"metadata": map[string]any{"name": "queue from body"}, "spec": map[string]any{"replicas": int64(2)}, "status": map[string]any{"phase": "Ready", "depth": int64(3)}}, true},
+		{"empty status", map[string]any{"status": map[string]any{}}, false},
+		{"scalar status", map[string]any{"status": "ready"}, false},
+		{"text body", "free-form diagnostic text", false},
+		{"absent body", nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			logs, err := (&plog.JSONUnmarshaler{}).UnmarshalLogs(readExperimentFile(t, fixtureDir, "no-relationships.json"))
 			require.NoError(t, err)
 			record := logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
-			if tc.profile != "" {
-				record.Attributes().PutStr("suse.entity.body.profile", tc.profile)
-			}
+			record.Attributes().PutStr("entity.type", "acme.queue")
+			id := record.Attributes().PutEmptyMap("entity.id")
+			id.PutStr("queue.id", "queue-17")
+			description := map[string]any{"name": "orders", "region": "eu", "capacity": int64(7), "ratio": 1.5, "enabled": true, "nested": map[string]any{"mode": "kept in configuration"}, "list": []any{"a", "b"}, "null": nil, "stackpack": "spoof", "otel.entity.type": "spoof", "otel.entity.has-status": "spoof"}
+			require.NoError(t, record.Attributes().PutEmptyMap("entity.description").FromRaw(description))
 			if tc.body != nil {
 				require.NoError(t, record.Body().FromRaw(tc.body))
 			}
@@ -245,20 +257,129 @@ func TestEntityEventsPodBodyProfile(t *testing.T) {
 			data := results[0].Message.GetTopologyStreamRepeatElementsData()
 			require.Empty(t, data.Errors)
 			require.Len(t, data.Components, 1)
-			component := data.Components[0]
-			if tc.accepted {
-				require.Equal(t, tc.body, component.ResourceDefinition.AsMap()["resource"])
-				require.Equal(t, "Running", component.StatusData.AsMap()["phase"])
-				require.Equal(t, "10.0.0.1", component.StatusData.AsMap()["podIP"])
-				entity, ok := component.ResourceDefinition.AsMap()["entity"].(map[string]any)
-				require.True(t, ok)
-				require.Equal(t, map[string]any{"k8s.pod.uid": "pod-demo"}, entity["id"])
-				require.Contains(t, component.Tags, "otel.entity.pod.has-resource-body:true")
+			c := data.Components[0]
+			require.Equal(t, "acme.queue", c.TypeName)
+			require.Equal(t, "orders", c.Name)
+			require.Contains(t, c.Tags, "region:eu")
+			require.Contains(t, c.Tags, "capacity:7")
+			require.Contains(t, c.Tags, "ratio:1.5")
+			require.Contains(t, c.Tags, "enabled:true")
+			require.Contains(t, c.Tags, "stackpack:otel-entity-events")
+			require.Contains(t, c.Tags, "otel.entity.type:acme.queue")
+			require.NotContains(t, c.Tags, "stackpack:spoof")
+			require.NotContains(t, c.Tags, "otel.entity.has-status:spoof")
+			for _, tag := range c.Tags {
+				require.NotContains(t, tag, "nested:")
+				require.NotContains(t, tag, "list:")
+				require.NotContains(t, tag, "null:")
+			}
+			assertExperimentJSON(t, description, experimentDescription(t, c))
+			if tc.body != nil {
+				assertExperimentJSON(t, tc.body, c.ResourceDefinition.AsMap()["body"])
+			}
+			if tc.hasStatus {
+				require.Equal(t, "Ready", c.StatusData.AsMap()["phase"])
+				require.Contains(t, c.Tags, "otel.entity.has-status:true")
 			} else {
-				require.Equal(t, map[string]any{"k8s.pod.name": "checkout"}, component.ResourceDefinition.AsMap())
-				require.Empty(t, component.StatusData.AsMap())
-				require.Contains(t, component.Tags, "otel.entity.pod.has-resource-body:false")
+				require.Empty(t, c.StatusData.AsMap())
+				require.Contains(t, c.Tags, "otel.entity.has-status:false")
 			}
 		})
+	}
+}
+
+func assertExperimentJSON(t *testing.T, expected, actual any) {
+	t.Helper()
+	want, err := json.Marshal(expected)
+	require.NoError(t, err)
+	got, err := json.Marshal(actual)
+	require.NoError(t, err)
+	require.JSONEq(t, string(want), string(got))
+}
+
+func TestEntityEventsGenericNames(t *testing.T) {
+	packDir, fixtureDir := os.Getenv("ENTITY_EVENTS_STACKPACK_DIR"), os.Getenv("ENTITY_EVENTS_FIXTURE_DIR")
+	if packDir == "" || fixtureDir == "" {
+		t.Skip("requires local experiment StackPack and fixtures")
+	}
+	var mapping settingsproto.OtelComponentMapping
+	loadExperimentMapping(t, packDir, "settings/component-mappings/entities.sty", &mapping)
+	ctx := context.Background()
+	cache := makeMeteredCacheSettings(100, time.Minute)
+	evaluator, err := NewCELEvaluator(ctx, cache)
+	require.NoError(t, err)
+	mapper := NewMapper(ctx, cache, cache)
+	for _, tc := range []struct {
+		name            string
+		description, id map[string]any
+		body            any
+		want            string
+	}{
+		{"description", map[string]any{"name": "generic", "acme.queue.name": "typed"}, map[string]any{"queue.id": "q"}, nil, "generic"},
+		{"typed description", map[string]any{"name": "", "acme.queue.name": "typed"}, map[string]any{"queue.id": "q"}, nil, "typed"},
+		{"body metadata", map[string]any{"name": int64(5)}, map[string]any{"queue.id": "q"}, map[string]any{"metadata": map[string]any{"name": "from body"}}, "from body"},
+		{"identifying name", map[string]any{}, map[string]any{"acme.queue.name": "from id"}, nil, "from id"},
+		{"canonical fallback", map[string]any{}, map[string]any{"queue.id": "q"}, nil, "urn:otel:entity:v1:acme.queue:queue.id=q"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logs, err := (&plog.JSONUnmarshaler{}).UnmarshalLogs(readExperimentFile(t, fixtureDir, "no-relationships.json"))
+			require.NoError(t, err)
+			record := logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+			record.Attributes().PutStr("entity.type", "acme.queue")
+			require.NoError(t, record.Attributes().PutEmptyMap("entity.id").FromRaw(tc.id))
+			require.NoError(t, record.Attributes().PutEmptyMap("entity.description").FromRaw(tc.description))
+			if tc.body != nil {
+				require.NoError(t, record.Body().FromRaw(tc.body))
+			}
+			results := ConvertLogToTopologyStreamMessage(ctx, zaptest.NewLogger(t), evaluator, NewNoopDeduplicator(), mapper, logs, []settingsproto.OtelComponentMapping{mapping}, nil, 1000, &noopMetrics{})
+			require.Len(t, results, 1)
+			data := results[0].Message.GetTopologyStreamRepeatElementsData()
+			require.Empty(t, data.Errors)
+			require.Len(t, data.Components, 1)
+			require.Equal(t, tc.want, data.Components[0].Name)
+		})
+	}
+}
+
+func TestEntityEventsOptionalKubernetesMapping(t *testing.T) {
+	packDir, fixtureDir := os.Getenv("ENTITY_EVENTS_STACKPACK_DIR"), os.Getenv("ENTITY_EVENTS_FIXTURE_DIR")
+	if packDir == "" || fixtureDir == "" {
+		t.Skip("requires local experiment StackPacks and fixtures")
+	}
+	var base, specialized settingsproto.OtelComponentMapping
+	loadExperimentMapping(t, packDir, "settings/component-mappings/entities.sty", &base)
+	loadExperimentMapping(t, filepath.Join(packDir, "..", "otel-entity-events-kubernetes"), "settings/component-mappings/kubernetes.sty", &specialized)
+	ctx := context.Background()
+	cache := makeMeteredCacheSettings(100, time.Minute)
+	evaluator, err := NewCELEvaluator(ctx, cache)
+	require.NoError(t, err)
+	mapper := NewMapper(ctx, cache, cache)
+	logs, err := (&plog.JSONUnmarshaler{}).UnmarshalLogs(readExperimentFile(t, fixtureDir, "display-names.json"))
+	require.NoError(t, err)
+	results := ConvertLogToTopologyStreamMessage(ctx, zaptest.NewLogger(t), evaluator, NewNoopDeduplicator(), mapper, logs, []settingsproto.OtelComponentMapping{base, specialized}, nil, 1000, &noopMetrics{})
+	contributions := map[string][]*topostreamv1.TopologyStreamComponent{}
+	for _, result := range results {
+		data := result.Message.GetTopologyStreamRepeatElementsData()
+		require.Empty(t, data.Errors)
+		for _, c := range data.Components {
+			contributions[c.ExternalId] = append(contributions[c.ExternalId], c)
+		}
+	}
+	for _, tc := range []struct {
+		kind, key, value, name string
+		count                  int
+	}{
+		{"k8s.replicaset", "k8s.replicaset.uid", "names-workload", "checkout-65bc", 2},
+		{"container", "container.id", "names-container", "checkout-pod / api", 2},
+		{"custom.worker", "worker.id", "names-generic", "Worker 17", 1},
+	} {
+		id, err := entityidentity.Identifier(tc.kind, map[string]any{tc.key: tc.value})
+		require.NoError(t, err)
+		require.Len(t, contributions[id], tc.count)
+		names := make([]string, 0, tc.count)
+		for _, c := range contributions[id] {
+			names = append(names, c.Name)
+		}
+		require.Contains(t, names, tc.name)
 	}
 }
