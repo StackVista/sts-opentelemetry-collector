@@ -6,27 +6,84 @@ import (
 	"strings"
 
 	"github.com/parquet-go/parquet-go"
+	"github.com/stackvista/sts-opentelemetry-collector/exporter/clickhousestsexporter/logfields"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
+	"go.opentelemetry.io/collector/pdata/xpdata/entity"
 )
 
 const schemaVersion = "archive-schema-v1"
 const policyVersion = "logs-v1"
 
-// The protobuf payload is the lossless, independent archive representation.
+type resourceEntityRef struct {
+	SchemaURL       string   `parquet:"SchemaUrl"`
+	Type            string   `parquet:"Type"`
+	IDKeys          []string `parquet:"IdKeys,list"`
+	DescriptionKeys []string `parquet:"DescriptionKeys,list"`
+}
+
+func entityRefs(resource pcommon.Resource) []resourceEntityRef {
+	refs := entity.ResourceEntityRefs(resource)
+	result := make([]resourceEntityRef, refs.Len())
+	for i := range result {
+		ref := refs.At(i)
+		result[i] = resourceEntityRef{
+			SchemaURL: ref.SchemaUrl(), Type: ref.Type(),
+			IDKeys: ref.IdKeys().AsRaw(), DescriptionKeys: ref.DescriptionKeys().AsRaw(),
+		}
+	}
+	return result
+}
+
+// Column names match the hot log facts, with resource attributes stored inline.
 type archiveRow struct {
-	SchemaVersion    string   `parquet:"schema_version"`
-	PolicyVersion    string   `parquet:"policy_version"`
-	BatchID          string   `parquet:"batch_id"`
-	Ordinal          int64    `parquet:"ordinal"`
-	IngestedUnixNano int64    `parquet:"ingested_unix_nano"`
-	SourceUnixNano   uint64   `parquet:"source_unix_nano"`
-	ObservedUnixNano uint64   `parquet:"observed_unix_nano"`
-	QueryUnixNano    uint64   `parquet:"query_unix_nano"`
-	QueryTimeSource  string   `parquet:"query_time_source"`
-	EventName        string   `parquet:"event_name"`
-	AuthScope        []string `parquet:"auth_scope,list"`
-	OTLP             []byte   `parquet:"otlp"`
+	ResourceEntityRefs             []resourceEntityRef `parquet:"ResourceEntityRefs,list"`
+	SchemaVersion                  string              `parquet:"schema_version"`
+	PolicyVersion                  string              `parquet:"policy_version"`
+	BatchID                        string              `parquet:"batch_id"`
+	Ordinal                        int64               `parquet:"ordinal"`
+	SourceUnixNano                 uint64              `parquet:"source_unix_nano"`
+	ObservedUnixNano               uint64              `parquet:"observed_unix_nano"`
+	EventName                      string              `parquet:"EventName"`
+	AuthScope                      []string            `parquet:"AuthScope,list"`
+	ResourceRef                    [16]byte            `parquet:"ResourceRef,uuid"`
+	TraceID                        [16]byte            `parquet:"TraceId"`
+	SpanID                         [8]byte             `parquet:"SpanId"`
+	TraceFlags                     uint32              `parquet:"TraceFlags"`
+	SeverityNumber                 uint32              `parquet:"SeverityNumber"`
+	ScopeName                      string              `parquet:"ScopeName"`
+	ScopeVersion                   string              `parquet:"ScopeVersion"`
+	ServiceName                    string              `parquet:"ServiceName"`
+	SeverityText                   string              `parquet:"SeverityText"`
+	Body                           string              `parquet:"Body"`
+	BodyOther                      string              `parquet:"BodyOther"`
+	TimestampSource                string              `parquet:"TimestampSource"`
+	Timestamp                      int64               `parquet:"Timestamp,timestamp(nanosecond:utc)"`
+	SourceTimestamp                int64               `parquet:"SourceTimestamp,timestamp(nanosecond:utc)"`
+	ObservedTimestamp              int64               `parquet:"ObservedTimestamp,timestamp(nanosecond:utc)"`
+	IngestedAt                     int64               `parquet:"IngestedAt,timestamp(nanosecond:utc)"`
+	ResourceStrings                map[string]string   `parquet:"ResourceStrings"`
+	ResourceInts                   map[string]int64    `parquet:"ResourceInts"`
+	ResourceDoubles                map[string]float64  `parquet:"ResourceDoubles"`
+	ResourceBools                  map[string]bool     `parquet:"ResourceBools"`
+	ResourceOther                  map[string]string   `parquet:"ResourceOther"`
+	ScopeStrings                   map[string]string   `parquet:"ScopeStrings"`
+	ScopeInts                      map[string]int64    `parquet:"ScopeInts"`
+	ScopeDoubles                   map[string]float64  `parquet:"ScopeDoubles"`
+	ScopeBools                     map[string]bool     `parquet:"ScopeBools"`
+	ScopeOther                     map[string]string   `parquet:"ScopeOther"`
+	Strings                        map[string]string   `parquet:"Strings"`
+	Ints                           map[string]int64    `parquet:"Ints"`
+	Doubles                        map[string]float64  `parquet:"Doubles"`
+	Bools                          map[string]bool     `parquet:"Bools"`
+	Other                          map[string]string   `parquet:"Other"`
+	ResourceSchemaURL              string              `parquet:"ResourceSchemaUrl"`
+	ScopeSchemaURL                 string              `parquet:"ScopeSchemaUrl"`
+	ResourceDroppedAttributesCount uint32              `parquet:"ResourceDroppedAttributesCount"`
+	ScopeDroppedAttributesCount    uint32              `parquet:"ScopeDroppedAttributesCount"`
+	DroppedAttributesCount         uint32              `parquet:"DroppedAttributesCount"`
+	Flags                          uint32              `parquet:"Flags"`
+	OriginalSeverityNumber         int32               `parquet:"OriginalSeverityNumber"`
 }
 
 const observerScope = "github.com/stackvista/sts-opentelemetry-collector/receiver/k8sresourcereceiver"
@@ -103,7 +160,7 @@ func authScope(attrs pcommon.Map) []string {
 
 func makeRow(resource plog.ResourceLogs, scope plog.ScopeLogs, record plog.LogRecord,
 	batchID string, ordinal, ingested int64,
-) (archiveRow, error) {
+) (archiveRow, int, error) {
 	selected := plog.NewLogs()
 	rl := selected.ResourceLogs().AppendEmpty()
 	resource.Resource().CopyTo(rl.Resource())
@@ -116,25 +173,85 @@ func makeRow(resource plog.ResourceLogs, scope plog.ScopeLogs, record plog.LogRe
 	sanitizeMap(sl.Scope().Attributes())
 	sanitizeMap(sl.LogRecords().At(0).Attributes())
 	sanitizeValue(sl.LogRecords().At(0).Body())
-	payload, err := (&plog.ProtoMarshaler{}).MarshalLogs(selected)
+	res, err := logfields.EncodeAttributes(rl.Resource().Attributes())
 	if err != nil {
-		return archiveRow{}, errors.New("cannot encode archive OTLP payload")
+		return archiveRow{}, 0, err
 	}
+	attrs, service, err := logfields.NormalizeResource(rl.Resource().Attributes())
+	if err != nil {
+		// Preserve non-string service.name in its original typed map.
+		attrs, service = rl.Resource().Attributes(), "unknown_service"
+	}
+	sc, err := logfields.EncodeAttributes(sl.Scope().Attributes())
+	if err != nil {
+		return archiveRow{}, 0, err
+	}
+	cleanRecord := sl.LogRecords().At(0)
+	rec, err := logfields.EncodeAttributes(cleanRecord.Attributes())
+	if err != nil {
+		return archiveRow{}, 0, err
+	}
+	body, bodyOther, err := logfields.Body(cleanRecord.Body())
+	if err != nil {
+		return archiveRow{}, 0, err
+	}
+	severity, _ := logfields.SeverityNumber(record.SeverityNumber())
 	row := archiveRow{
-		SchemaVersion: schemaVersion, PolicyVersion: policyVersion,
-		BatchID: batchID, Ordinal: ordinal, IngestedUnixNano: ingested,
-		SourceUnixNano: uint64(record.Timestamp()), ObservedUnixNano: uint64(record.ObservedTimestamp()),
-		EventName: record.EventName(), AuthScope: authScope(rl.Resource().Attributes()), OTLP: payload,
+		ResourceEntityRefs:             entityRefs(rl.Resource()),
+		ResourceSchemaURL:              rl.SchemaUrl(),
+		ScopeSchemaURL:                 sl.SchemaUrl(),
+		ResourceDroppedAttributesCount: rl.Resource().DroppedAttributesCount(),
+		ScopeDroppedAttributesCount:    sl.Scope().DroppedAttributesCount(),
+		DroppedAttributesCount:         record.DroppedAttributesCount(),
+		Flags:                          uint32(record.Flags()),
+		OriginalSeverityNumber:         int32(record.SeverityNumber()),
+		ResourceRef:                    logfields.ResourceRef(attrs, res),
+		ServiceName:                    service,
+		TraceID:                        record.TraceID(),
+		SpanID:                         record.SpanID(),
+		TraceFlags:                     uint32(record.Flags() & 0xff),
+		SeverityNumber:                 uint32(severity),
+		SeverityText:                   record.SeverityText(),
+		Body:                           body,
+		BodyOther:                      bodyOther,
+		ScopeName:                      sl.Scope().Name(),
+		ScopeVersion:                   sl.Scope().Version(),
+		SourceTimestamp:                record.Timestamp().AsTime().UnixNano(),
+		ObservedTimestamp:              record.ObservedTimestamp().AsTime().UnixNano(),
+		IngestedAt:                     ingested,
+		ResourceStrings:                res.Strings,
+		ResourceInts:                   res.Ints,
+		ResourceDoubles:                res.Doubles,
+		ResourceBools:                  res.Bools,
+		ResourceOther:                  res.Other,
+		ScopeStrings:                   sc.Strings,
+		ScopeInts:                      sc.Ints,
+		ScopeDoubles:                   sc.Doubles,
+		ScopeBools:                     sc.Bools,
+		ScopeOther:                     sc.Other,
+		Strings:                        rec.Strings,
+		Ints:                           rec.Ints,
+		Doubles:                        rec.Doubles,
+		Bools:                          rec.Bools,
+		Other:                          rec.Other,
+		SchemaVersion:                  schemaVersion,
+		PolicyVersion:                  policyVersion,
+		BatchID:                        batchID,
+		Ordinal:                        ordinal,
+		SourceUnixNano:                 uint64(record.Timestamp()),
+		ObservedUnixNano:               uint64(record.ObservedTimestamp()),
+		EventName:                      record.EventName(),
+		AuthScope:                      authScope(rl.Resource().Attributes()),
 	}
 	switch {
 	case record.Timestamp() != 0:
-		row.QueryUnixNano, row.QueryTimeSource = uint64(record.Timestamp()), "source"
+		row.Timestamp, row.TimestampSource = row.SourceTimestamp, "source"
 	case record.ObservedTimestamp() != 0:
-		row.QueryUnixNano, row.QueryTimeSource = uint64(record.ObservedTimestamp()), "observed"
+		row.Timestamp, row.TimestampSource = row.ObservedTimestamp, "observed"
 	default:
-		row.QueryTimeSource = "missing"
+		row.TimestampSource = "missing"
 	}
-	return row, nil
+	return row, (&plog.ProtoMarshaler{}).LogsSize(selected) + 512, nil
 }
 
 func encodeRows(rows []archiveRow) ([]byte, error) {

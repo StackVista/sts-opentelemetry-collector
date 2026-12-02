@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackvista/sts-opentelemetry-collector/exporter/clickhousestsexporter/logfields"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
@@ -21,13 +22,13 @@ func TestLogAnyValueJSONEscaping(t *testing.T) {
 		t.Run(fmt.Sprintf("%q", text), func(t *testing.T) {
 			expected, err := json.Marshal(text)
 			require.NoError(t, err)
-			encoded, err := encodeLogAnyValue(pcommon.NewValueStr(text))
+			encoded, err := logfields.EncodeAnyValue(pcommon.NewValueStr(text))
 			require.NoError(t, err)
 			require.Equal(t, `{"stringValue":`+string(expected)+`}`, encoded)
 
 			value := pcommon.NewValueMap()
 			value.Map().PutStr(text, text)
-			encoded, err = encodeLogAnyValue(value)
+			encoded, err = logfields.EncodeAnyValue(value)
 			require.NoError(t, err)
 			require.Equal(t, `{"kvlistValue":{"values":[{"key":`+string(expected)+
 				`,"value":{"stringValue":`+string(expected)+`}}]}}`, encoded)
@@ -43,7 +44,7 @@ func TestLogAnyValueFiniteDoubleJSON(t *testing.T) {
 		t.Run(fmt.Sprint(number), func(t *testing.T) {
 			expected, err := json.Marshal(number)
 			require.NoError(t, err)
-			encoded, err := encodeLogAnyValue(pcommon.NewValueDouble(number))
+			encoded, err := logfields.EncodeAnyValue(pcommon.NewValueDouble(number))
 			require.NoError(t, err)
 			require.Equal(t, `{"doubleValue":`+string(expected)+`}`, encoded)
 		})
@@ -63,7 +64,7 @@ func TestLogAnyValueEmptyCollectionsAndBytes(t *testing.T) {
 		{"false", pcommon.NewValueBool(false), `{"boolValue":false}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			encoded, err := encodeLogAnyValue(test.value)
+			encoded, err := logfields.EncodeAnyValue(test.value)
 			require.NoError(t, err)
 			require.Equal(t, test.json, encoded)
 		})
@@ -79,7 +80,7 @@ func TestLogAnyValueNestedCollections(t *testing.T) {
 	values.AppendEmpty().SetEmptyBytes().FromRaw([]byte{0, 255, 128})
 	values.AppendEmpty().SetEmptyMap().PutStr("quote\"", "line\n")
 	values.AppendEmpty()
-	encoded, err := encodeLogAnyValue(value)
+	encoded, err := logfields.EncodeAnyValue(value)
 	require.NoError(t, err)
 	require.Equal(t, `{"kvlistValue":{"values":[{"key":"items","value":{"arrayValue":{"values":[`+
 		`{"intValue":"-9223372036854775808"},{"intValue":"9223372036854775807"},`+
@@ -95,7 +96,7 @@ func FuzzLogAnyValueString(f *testing.F) {
 	f.Fuzz(func(t *testing.T, text string) {
 		expected, err := json.Marshal(text)
 		require.NoError(t, err)
-		encoded, err := encodeLogAnyValue(pcommon.NewValueStr(text))
+		encoded, err := logfields.EncodeAnyValue(pcommon.NewValueStr(text))
 		require.NoError(t, err)
 		require.Equal(t, `{"stringValue":`+string(expected)+`}`, encoded)
 	})
@@ -120,7 +121,7 @@ func BenchmarkEncodeLogAnyValue(b *testing.B) {
 					labels.PutStr(fmt.Sprintf("key-%d", label), "synthetic-value")
 				}
 			}
-			encoded, err := encodeLogAnyValue(body)
+			encoded, err := logfields.EncodeAnyValue(body)
 			if err != nil {
 				b.Fatal(err)
 			}
@@ -128,7 +129,7 @@ func BenchmarkEncodeLogAnyValue(b *testing.B) {
 			b.SetBytes(int64(len(encoded)))
 			b.ResetTimer()
 			for b.Loop() {
-				encoded, err = encodeLogAnyValue(body)
+				encoded, err = logfields.EncodeAnyValue(body)
 				if err != nil {
 					b.Fatal(err)
 				}
@@ -157,23 +158,23 @@ func TestLogAttributesPreserveTypesAndInt64Bounds(t *testing.T) {
 	list.AppendEmpty().SetStr("1")
 	list.AppendEmpty().SetEmptyMap().PutBool("enabled", true)
 
-	encoded, err := encodeLogAttributes(attrs)
+	encoded, err := logfields.EncodeAttributes(attrs)
 	require.NoError(t, err)
-	require.Equal(t, "1", encoded.strings["string.one"])
-	require.Contains(t, encoded.strings, "empty")
-	require.Equal(t, "", encoded.strings["empty"])
-	require.Equal(t, int64(1), encoded.ints["int.one"])
-	require.Equal(t, int64(math.MinInt64), encoded.ints["minimum"])
-	require.Equal(t, int64(math.MaxInt64), encoded.ints["maximum"])
-	require.Equal(t, 0.25, encoded.doubles["ratio"])
-	require.True(t, encoded.bools["enabled"])
-	require.Equal(t, "{}", encoded.other["present.empty"])
-	require.JSONEq(t, `{"bytesValue":"AQAA"}`, encoded.other["bytes"])
+	require.Equal(t, "1", encoded.Strings["string.one"])
+	require.Contains(t, encoded.Strings, "empty")
+	require.Equal(t, "", encoded.Strings["empty"])
+	require.Equal(t, int64(1), encoded.Ints["int.one"])
+	require.Equal(t, int64(math.MinInt64), encoded.Ints["minimum"])
+	require.Equal(t, int64(math.MaxInt64), encoded.Ints["maximum"])
+	require.Equal(t, 0.25, encoded.Doubles["ratio"])
+	require.True(t, encoded.Bools["enabled"])
+	require.Equal(t, "{}", encoded.Other["present.empty"])
+	require.JSONEq(t, `{"bytesValue":"AQAA"}`, encoded.Other["bytes"])
 	require.JSONEq(t, `{"arrayValue":{"values":[
 		{"intValue":"9223372036854775807"},{"stringValue":"1"},
 		{"kvlistValue":{"values":[{"key":"enabled","value":{"boolValue":true}}]}}
-	]}}`, encoded.other["mixed"])
-	require.NotContains(t, encoded.strings, "int.one")
+	]}}`, encoded.Other["mixed"])
+	require.NotContains(t, encoded.Strings, "int.one")
 }
 
 func TestLogAnyValuePreservesNonFiniteDoubles(t *testing.T) {
@@ -185,7 +186,7 @@ func TestLogAnyValuePreservesNonFiniteDoubles(t *testing.T) {
 		{math.Inf(1), `{"doubleValue":"Infinity"}`},
 		{math.Inf(-1), `{"doubleValue":"-Infinity"}`},
 	} {
-		encoded, err := encodeLogAnyValue(pcommon.NewValueDouble(test.number))
+		encoded, err := logfields.EncodeAnyValue(pcommon.NewValueDouble(test.number))
 		require.NoError(t, err)
 		require.JSONEq(t, test.json, encoded)
 	}
@@ -197,8 +198,8 @@ func TestLogResourceNormalizesMissingServiceBeforeHashingWithoutMutatingInput(t 
 	normalized, err := newLogResourceModel(resource)
 	require.NoError(t, err)
 	require.Equal(t, "unknown_service", normalized.serviceName)
-	require.Equal(t, normalized.serviceName, normalized.attributes.strings["service.name"])
-	require.Equal(t, int64(4), normalized.attributes.ints["worker.count"])
+	require.Equal(t, normalized.serviceName, normalized.attributes.Strings["service.name"])
+	require.Equal(t, int64(4), normalized.attributes.Ints["worker.count"])
 	_, exists := resource.Attributes().Get("service.name")
 	require.False(t, exists)
 

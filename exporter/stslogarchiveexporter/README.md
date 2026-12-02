@@ -58,37 +58,50 @@ authorization/proxy authorization, API-key and transport tenant attributes
 recursively from resource, scope, record and structured body maps. Keys are
 case insensitive and hyphens normalize to underscores.
 
-## Frozen `archive-schema-v1`
+## Querying `archive-schema-v1`
 
-The independent fixture is
-[`testdata/archive-schema-v1.parquet`](testdata/archive-schema-v1.parquet),
-derived from [`testdata/otlp.json`](testdata/otlp.json).
-Its immutable publication fixture is
-[`testdata/archive-schema-v1.manifest.json`](testdata/archive-schema-v1.manifest.json).
-Changing an existing physical schema or its interpretation requires a new schema
-version. Hot ClickHouse DDL does not define this schema.
+Files contain the hot fact columns (`Timestamp`, `ServiceName`, `Body`, `SeverityText`,
+`TraceId`, `EventName`, and others). Each row also contains its resource attributes.
+Use the same typed maps as the hot exporter:
 
-| Parquet field | Type | Meaning |
-| --- | --- | --- |
-| `schema_version`, `policy_version` | UTF8 string | `archive-schema-v1`, `logs-v1` |
-| `batch_id` | UTF8 string | Accepted occurrence batch |
-| `ordinal` | signed INT64 | Zero-based record occurrence within the batch |
-| `ingested_unix_nano` | signed INT64 | Request receipt time, shared by every row in this attempt |
-| `source_unix_nano`, `observed_unix_nano` | unsigned INT64 | Exact OTLP clocks; zero means absent |
-| `query_unix_nano` | unsigned INT64 | Source clock, else observed; zero if both are missing |
-| `query_time_source` | UTF8 string | `source`, `observed`, or `missing` |
-| `event_name` | UTF8 string | Original application EventName |
-| `auth_scope` | LIST of UTF8 strings | Existing resource cluster/namespace AuthScope semantics |
-| `otlp` | BYTE_ARRAY | One-record OTLP `LogsData` protobuf, with embedded resource/scope |
+| Attribute location | Parquet columns |
+| --- | --- |
+| Resource | `ResourceStrings`, `ResourceInts`, `ResourceDoubles`, `ResourceBools`, `ResourceOther` |
+| Instrumentation scope | `ScopeStrings`, `ScopeInts`, `ScopeDoubles`, `ScopeBools`, `ScopeOther` |
+| Log record | `Strings`, `Ints`, `Doubles`, `Bools`, `Other` |
 
-The protobuf carrier preserves typed resource/scope/record attributes and body,
-Int64 precision, Float64 bits, bytes, nested values and empties, source and
-observed clocks, schema URLs, dropped counts, severity, full flags and binary
-trace/span IDs. It is the authoritative envelope; the scalar columns are
-explicit archive indexes. Missing query clocks stay missing. No ingestion-time
-fallback is invented. No dependency on an expiring hot resource table is needed.
-The existing hot writer skips records whose source and observed clocks are both
-missing; this archive preserves them with `query_time_source: missing`.
+```sql
+SELECT Timestamp, SeverityText, Body, ResourceStrings['container.id'] AS container
+FROM file('data-000000.parquet', Parquet)
+WHERE ResourceStrings['k8s.namespace.name'] = 'kube-system'
+  AND ResourceStrings['container.id'] = 'fixture-container'
+ORDER BY Timestamp;
+```
+
+Use `mapContains` to distinguish a missing key from a present empty string, zero or false.
+String messages are in `Body`. Structured bodies and complex attributes use the same OTLP
+AnyValue JSON as the hot table (`BodyOther` and the `Other` maps). `Timestamp` uses source time, then
+observed time. `TimestampSource = 'missing'` identifies records with neither clock. Receipt time
+is available as `IngestedAt`. Raw nanosecond columns preserve the original clock values.
+
+The fact columns follow `otel_logs_v1` in StackState's `OtelLogsSchema.scala`. The typed
+maps from `otel_logs_resources_v1` (`ResourceSchema.scala`) are stored inline with the
+`Resource` prefix. Maps preserve the supplied attributes after credential removal, including
+a missing, empty or non-string `service.name`. `ServiceName` supplies `unknown_service` in
+those cases. `ResourceRef` follows the hot writer's normalized hash for hot-admissible resources.
+
+`ResourceEntityRefs` stores each OTLP entity reference with its type, schema URL and key lists.
+`ResourceSchemaUrl`, `ScopeSchemaUrl`, `ResourceDroppedAttributesCount`,
+`ScopeDroppedAttributesCount`, and `DroppedAttributesCount` retain the OTLP envelope metadata.
+`Flags` and `OriginalSeverityNumber` retain the supplied values; `TraceFlags` contains the low
+byte, and `SeverityNumber` maps unrecognized values to zero as in hot storage. `source_unix_nano`
+and `observed_unix_nano` retain the full unsigned clocks. `BodyOther` distinguishes an explicitly
+empty string from an unset body. The file stores one selected log per row; it does not store
+transport credentials, request framing, or empty resource/scope groups.
+
+ClickHouse reads `TimestampSource` as `String`, `SeverityNumber` and `TraceFlags` as `UInt32`,
+and `ResourceRef` as `FixedString(16)`. The [sample file](testdata/archive-schema-v1.parquet)
+contains a matching row for the query above. `batch_id` and `ordinal` identify an occurrence.
 
 The manifest's `schema_version`, `policy_version`, `batch_id`,
 `ingested_unix_nano` and `rows` describe the batch. `files` names its complete

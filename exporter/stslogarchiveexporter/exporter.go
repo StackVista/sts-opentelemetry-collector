@@ -96,11 +96,10 @@ func (w *archiveWriter) pushLogs(ctx context.Context, data plog.Logs) error {
 				if isObserverTopology(scope.Scope().Name(), record) {
 					continue
 				}
-				row, err := makeRow(resource, scope, record, batchID, int64(commit.Rows+len(rows)), ingested.UnixNano())
+				row, size, err := makeRow(resource, scope, record, batchID, int64(commit.Rows+len(rows)), ingested.UnixNano())
 				if err != nil {
 					return consumererror.NewPermanent(err)
 				}
-				size := len(row.OTLP) + len(row.EventName) + 512
 				if size > w.cfg.MaxBytesPerFile {
 					return consumererror.NewPermanent(errors.New("archive record exceeds max_bytes_per_file"))
 				}
@@ -147,14 +146,18 @@ func (w *archiveWriter) publishRows(ctx context.Context, base string, rows []arc
 	}
 	file := manifestFile{Key: key, SHA256: checksum(body), Bytes: len(body), Rows: len(rows)}
 	for _, row := range rows {
-		if row.QueryTimeSource == "missing" {
-			file.MissingQueryTimes++
-		} else {
-			if file.MinQueryUnixNano == 0 || row.QueryUnixNano < file.MinQueryUnixNano {
-				file.MinQueryUnixNano = row.QueryUnixNano
-			}
-			file.MaxQueryUnixNano = max(file.MaxQueryUnixNano, row.QueryUnixNano)
+		timestamp := row.SourceUnixNano
+		if timestamp == 0 {
+			timestamp = row.ObservedUnixNano
 		}
+		if timestamp == 0 {
+			file.MissingQueryTimes++
+			continue
+		}
+		if file.MinQueryUnixNano == 0 || timestamp < file.MinQueryUnixNano {
+			file.MinQueryUnixNano = timestamp
+		}
+		file.MaxQueryUnixNano = max(file.MaxQueryUnixNano, timestamp)
 	}
 	commit.Files = append(commit.Files, file)
 	commit.Rows += len(rows)

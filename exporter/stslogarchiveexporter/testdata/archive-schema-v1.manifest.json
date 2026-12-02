@@ -7,8 +7,8 @@
   "files": [
     {
       "key": "installations/fixture/logs/2026-11-30/00000000-0000-0000-0000-000000000001/data-000000.parquet",
-      "sha256": "b95bc3cb5cbaa27bc52fd8cc4b408f413fad9f5ceadae3bb86fcd16aff53cd09",
-      "bytes": 4123,
+      "sha256": "9904ebeb346f97c68b181a352a76ee25b85ed228e6465e09c5789a86c35bc774",
+      "bytes": 14005,
       "rows": 1,
       "min_query_unix_nano": 1796039999123456789,
       "max_query_unix_nano": 1796039999123456789,
