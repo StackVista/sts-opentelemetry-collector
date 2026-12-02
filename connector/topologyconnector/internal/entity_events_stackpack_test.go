@@ -48,6 +48,7 @@ func TestEntityEventsStackPackFixtures(t *testing.T) {
 		deletions  []string
 	}{
 		{file: "initial.json", components: 3, relations: 2},
+		{file: "display-names.json", components: 6},
 		{file: "updated.json", components: 3, relations: 1},
 		{file: "no-relationships.json", components: 1},
 		{file: "delete-pod.json", deletions: []string{podID}},
@@ -93,7 +94,7 @@ func TestEntityEventsStackPackFixtures(t *testing.T) {
 				require.Equal(t, "checkout", pod.Name)
 				require.Contains(t, pod.ResourceDefinition.AsMap(), "example.obsolete")
 				require.Contains(t, pod.ResourceDefinition.AsMap(), "example.nested")
-				require.Equal(t, "otel entity", pod.TypeName)
+				require.Equal(t, "k8s.pod", pod.TypeName)
 				require.Contains(t, pod.Tags, "otel.entity.type:k8s.pod")
 				require.Contains(t, components[namespaceID].Tags, "k8s.namespace.phase:active")
 				targets := make([]string, 0, len(relations))
@@ -103,6 +104,20 @@ func TestEntityEventsStackPackFixtures(t *testing.T) {
 					require.NotNil(t, components[relation.TargetIdentifier])
 				}
 				require.ElementsMatch(t, []string{namespaceID, nodeID}, targets)
+			case "display-names.json":
+				for _, expected := range []struct{ kind, key, value, name string }{
+					{"k8s.replicaset", "k8s.replicaset.uid", "names-workload", "checkout-65bc"},
+					{"container", "container.id", "names-container", "checkout-pod / api"},
+					{"container", "container.id", "names-container-no-pod", "worker"},
+					{"custom.worker", "worker.id", "names-generic", "Worker 17"},
+					{"custom.worker", "worker.id", "names-fallback", id("custom.worker", "worker.id", "names-fallback")},
+					{"k8s.pod", "k8s.pod.uid", "names-precedence", "own-pod"},
+				} {
+					component := components[id(expected.kind, expected.key, expected.value)]
+					require.NotNil(t, component)
+					require.Equal(t, expected.name, component.Name)
+					require.Equal(t, expected.kind, component.TypeName)
+				}
 			case "updated.json":
 				require.NotNil(t, components[podID])
 				require.Equal(t, "checkout-renamed", components[podID].Name)
