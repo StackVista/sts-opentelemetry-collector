@@ -250,7 +250,9 @@ func TestEntityEventsPodBodyProfile(t *testing.T) {
 				require.Equal(t, tc.body, component.ResourceDefinition.AsMap()["resource"])
 				require.Equal(t, "Running", component.StatusData.AsMap()["phase"])
 				require.Equal(t, "10.0.0.1", component.StatusData.AsMap()["podIP"])
-				require.Equal(t, map[string]any{"k8s.pod.uid": "pod-demo"}, component.ResourceDefinition.AsMap()["entity"].(map[string]any)["id"])
+				entity, ok := component.ResourceDefinition.AsMap()["entity"].(map[string]any)
+				require.True(t, ok)
+				require.Equal(t, map[string]any{"k8s.pod.uid": "pod-demo"}, entity["id"])
 				require.Contains(t, component.Tags, "otel.entity.pod.has-resource-body:true")
 			} else {
 				require.Equal(t, map[string]any{"k8s.pod.name": "checkout"}, component.ResourceDefinition.AsMap())
