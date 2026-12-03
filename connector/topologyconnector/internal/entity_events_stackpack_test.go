@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -245,6 +247,10 @@ func TestEntityEventsGenericContract(t *testing.T) {
 		{"empty status", map[string]any{"status": map[string]any{}}, false},
 		{"scalar status", map[string]any{"status": "ready"}, false},
 		{"text body", "free-form diagnostic text", false},
+		{"list body", []any{"entry", int64(7), false, nil}, false},
+		{"integer body", int64(42), false},
+		{"double body", 1.5, false},
+		{"boolean body", true, false},
 		{"absent body", nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -281,9 +287,7 @@ func TestEntityEventsGenericContract(t *testing.T) {
 				require.NotContains(t, tag, "null:")
 			}
 			assertExperimentJSON(t, description, experimentDescription(t, c))
-			if tc.body != nil {
-				assertExperimentJSON(t, tc.body, c.ResourceDefinition.AsMap()["body"])
-			}
+			assertExperimentJSON(t, tc.body, c.ResourceDefinition.AsMap()["body"])
 			if tc.hasStatus {
 				require.Equal(t, "Ready", c.StatusData.AsMap()["phase"])
 				require.Contains(t, c.Tags, "otel.entity.has-status:true")
@@ -302,6 +306,53 @@ func assertExperimentJSON(t *testing.T, expected, actual any) {
 	got, err := json.Marshal(actual)
 	require.NoError(t, err)
 	require.JSONEq(t, string(want), string(got))
+}
+
+func TestEntityEventsDescriptionTagBudgets(t *testing.T) {
+	packDir, fixtureDir := os.Getenv("ENTITY_EVENTS_STACKPACK_DIR"), os.Getenv("ENTITY_EVENTS_FIXTURE_DIR")
+	if packDir == "" || fixtureDir == "" {
+		t.Skip("requires local experiment StackPack and fixtures")
+	}
+	var mapping settingsproto.OtelComponentMapping
+	loadExperimentMapping(t, packDir, "settings/component-mappings/entities.sty", &mapping)
+	ctx := context.Background()
+	cache := makeMeteredCacheSettings(100, time.Minute)
+	evaluator, err := NewCELEvaluator(ctx, cache)
+	require.NoError(t, err)
+	mapper := NewMapper(ctx, cache, cache)
+	for _, count := range []int{64, 65} {
+		t.Run(strconv.Itoa(count), func(t *testing.T) {
+			logs, err := (&plog.JSONUnmarshaler{}).UnmarshalLogs(readExperimentFile(t, fixtureDir, "no-relationships.json"))
+			require.NoError(t, err)
+			record := logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+			description := map[string]any{
+				"": "empty key", strings.Repeat("k", 129): "long key",
+				"long-value": strings.Repeat("v", 1025),
+			}
+			for i := range count {
+				description["field-"+strconv.Itoa(i)] = "value"
+			}
+			require.NoError(t, record.Attributes().PutEmptyMap("entity.description").FromRaw(description))
+			results := ConvertLogToTopologyStreamMessage(ctx, zaptest.NewLogger(t), evaluator, NewNoopDeduplicator(), mapper, logs, []settingsproto.OtelComponentMapping{mapping}, nil, 1000, &noopMetrics{})
+			require.Len(t, results, 1)
+			data := results[0].Message.GetTopologyStreamRepeatElementsData()
+			require.Empty(t, data.Errors)
+			require.Len(t, data.Components, 1)
+			component := data.Components[0]
+			assertExperimentJSON(t, description, experimentDescription(t, component))
+			require.Contains(t, component.Tags, "otel.entity.description.tags-limited:"+strconv.FormatBool(count > 64))
+			if count == 64 {
+				require.Contains(t, component.Tags, "field-63:value")
+			} else {
+				require.NotContains(t, component.Tags, "field-0:value")
+			}
+			for _, tag := range component.Tags {
+				require.False(t, strings.HasPrefix(tag, ":"))
+				require.NotContains(t, tag, "long-value:")
+				require.NotContains(t, tag, strings.Repeat("k", 129)+":")
+			}
+		})
+	}
 }
 
 func TestEntityEventsGenericNames(t *testing.T) {

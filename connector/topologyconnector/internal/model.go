@@ -2,7 +2,6 @@ package internal
 
 import (
 	"encoding/json"
-	"fmt"
 )
 
 const (
@@ -152,21 +151,14 @@ type Log struct {
 	CollectionTimestampMs int64
 }
 
-// NewLog constructs a Log from a log record's data. The body is stored as-is:
-// - If it's a structured map, it's used directly
-// - If it's JSON bytes, it's unmarshaled to a map
-// - Otherwise (including unstructured text), it's stored unparsed
+// NewLog preserves body types. Byte bodies retain legacy JSON-object decoding.
 func NewLog(
 	name string, body any, attrs map[string]any,
 ) *Log {
 	stripSensitiveAttributes(attrs)
 
-	var processedBody any
-
-	// Try to use body as a map directly
-	if m, ok := body.(map[string]any); ok {
-		processedBody = m
-	} else if b, ok := body.([]byte); ok {
+	processedBody := body
+	if b, ok := body.([]byte); ok {
 		// Try to unmarshal JSON bytes, fall back to string if not valid JSON
 		var bodyMap map[string]any
 		if err := json.Unmarshal(b, &bodyMap); err != nil {
@@ -174,11 +166,6 @@ func NewLog(
 		} else {
 			processedBody = bodyMap
 		}
-	} else if s, ok := body.(string); ok {
-		processedBody = s
-	} else {
-		// For other types, convert to string representation
-		processedBody = fmt.Sprintf("%v", body)
 	}
 
 	return &Log{
