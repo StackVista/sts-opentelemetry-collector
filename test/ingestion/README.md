@@ -14,7 +14,7 @@ python3 test/ingestion/qualify.py \
 
 The harness sends synthetic logs through OTLP/HTTP and OTLP/gRPC. It uses
 loopback endpoints and synthetic credentials. Three individual OTLP requests
-must produce one Parquet file in `<prefix>/<UTC date>/data-logs_<uuidv7>.parquet`.
+must produce one Parquet file in `<prefix>/<UTC upload date>/<hour>/data-logs_<uuidv7>.parquet`.
 Every uploaded object is read with `clickhouse local` to check the row bodies,
 batch identity, ordinals and removal of the transport credential. Reducing
 the exporter's input byte budget splits the same three requests into three

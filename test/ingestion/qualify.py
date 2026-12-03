@@ -188,7 +188,7 @@ exporters:
       endpoint: http://127.0.0.1:{fixture_port}
       s3_force_path_style: true
       s3_partition_timezone: UTC
-      s3_partition_format: "%Y-%m-%d"
+      s3_partition_format: "%Y-%m-%d/%H"
       file_prefix: data-
       unique_key_func_name: uuidv7
       retry_max_attempts: 1
@@ -264,13 +264,13 @@ def assert_hot_received(args, fixture, marker):
 def archive_batches(fixture, clickhouse):
     batches = []
     for key, body in fixture.objects.items():
-        match = re.fullmatch(r"/fixture/installations/fixture/logs/(\d{4}-\d{2}-\d{2})/"
+        match = re.fullmatch(r"/fixture/installations/fixture/logs/(\d{4}-\d{2}-\d{2}/\d{2})/"
                              r"data-logs_([0-9a-f-]{36})\.parquet", key)
         assert match, key
         object_id = uuid.UUID(match[2])
         assert object_id.version == 7, key
         timestamp = (object_id.int >> 80) / 1000
-        assert match[1] == datetime.fromtimestamp(timestamp, timezone.utc).date().isoformat(), key
+        assert match[1] == datetime.fromtimestamp(timestamp, timezone.utc).strftime("%Y-%m-%d/%H"), key
         query = "SELECT Body, ResourceStrings, batch_id, ordinal FROM table ORDER BY ordinal FORMAT JSONEachRow"
         data = subprocess.check_output([clickhouse, "local", "--max_threads", "2", "--input-format", "Parquet",
                                         "--query", query], input=body, timeout=15)
