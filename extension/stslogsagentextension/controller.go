@@ -181,7 +181,7 @@ func observedMode(result features.Result) logsagent.Mode {
 }
 
 func (c *controller) NotifyConfigSnapshot(_ context.Context, snapshot extensioncapabilities.ConfigSnapshot) error {
-	bounds, err := logsagent.ValidatePipelineConfigSnapshot(snapshot.Effective(), snapshot.Unexpanded())
+	bounds, err := logsagent.ValidateEffectivePipelineConfig(snapshot.Effective())
 	if err != nil {
 		return err
 	}
