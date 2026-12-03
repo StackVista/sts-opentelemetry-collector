@@ -3,8 +3,7 @@ dist:
   description: Local cold ingestion qualification collector
   output_path: ./test/ingestion/bin
 exporters:
-  - gomod: github.com/stackvista/sts-opentelemetry-collector/exporter/stslogarchiveexporter v0.0.0
-    path: ./exporter/stslogarchiveexporter
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/exporter/awss3exporter v0.164.1
   - gomod: github.com/stackvista/sts-opentelemetry-collector/exporter/clickhousestsexporter v0.0.0
     path: ./exporter/clickhousestsexporter
   - gomod: github.com/stackvista/sts-opentelemetry-collector/exporter/stsk8slogsexporter v0.0.0
@@ -15,11 +14,16 @@ receivers:
   - gomod: go.opentelemetry.io/collector/receiver/otlpreceiver v0.164.0
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/filelogreceiver v0.164.1
 connectors:
+  - gomod: go.opentelemetry.io/collector/connector/forwardconnector v0.164.0
   - gomod: github.com/stackvista/sts-opentelemetry-collector/connector/stslogsrouteconnector v0.0.0
     path: ./connector/stslogsrouteconnector
 extensions:
+  - gomod: github.com/stackvista/sts-opentelemetry-collector/extension/stsarchiveparquetencoding v0.0.0
+    path: ./extension/stsarchiveparquetencoding
   - gomod: github.com/stackvista/sts-opentelemetry-collector/extension/stslogsagentextension v0.0.0
     path: ./extension/stslogsagentextension
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/extension/storage/filestorage v0.164.1
+processors:
+  - gomod: go.opentelemetry.io/collector/processor/batchprocessor v0.164.0
 replaces:
   - github.com/stackvista/sts-opentelemetry-collector/common => ../../../common

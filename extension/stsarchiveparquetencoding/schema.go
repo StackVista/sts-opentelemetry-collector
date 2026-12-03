@@ -1,4 +1,4 @@
-package stslogarchiveexporter
+package stsarchiveparquetencoding
 
 import (
 	"bytes"
@@ -146,103 +146,82 @@ func sanitizeValue(value pcommon.Value) {
 	}
 }
 
-func authScope(attrs pcommon.Map) []string {
-	cluster, ok := attrs.Get("k8s.cluster.name")
-	if !ok {
-		return []string{}
-	}
-	result := []string{"k8s.cluster.name:" + cluster.AsString()}
-	if namespace, exists := attrs.Get("k8s.namespace.name"); exists {
-		result = append(result, "k8s.scope:"+cluster.AsString()+"/"+namespace.AsString())
-	}
-	return result
+func sanitizedAttributes(attrs pcommon.Map) pcommon.Map {
+	clean := pcommon.NewMap()
+	attrs.CopyTo(clean)
+	sanitizeMap(clean)
+	return clean
 }
 
-func makeRow(resource plog.ResourceLogs, scope plog.ScopeLogs, record plog.LogRecord,
-	batchID string, ordinal, ingested int64,
-) (archiveRow, int, error) {
-	selected := plog.NewLogs()
-	rl := selected.ResourceLogs().AppendEmpty()
-	resource.Resource().CopyTo(rl.Resource())
-	rl.SetSchemaUrl(resource.SchemaUrl())
-	sl := rl.ScopeLogs().AppendEmpty()
-	scope.Scope().CopyTo(sl.Scope())
-	sl.SetSchemaUrl(scope.SchemaUrl())
-	record.CopyTo(sl.LogRecords().AppendEmpty())
-	sanitizeMap(rl.Resource().Attributes())
-	sanitizeMap(sl.Scope().Attributes())
-	sanitizeMap(sl.LogRecords().At(0).Attributes())
-	sanitizeValue(sl.LogRecords().At(0).Body())
-	res, err := logfields.EncodeAttributes(rl.Resource().Attributes())
+func (row *archiveRow) setResource(resource plog.ResourceLogs) error {
+	clean := sanitizedAttributes(resource.Resource().Attributes())
+	res, err := logfields.EncodeAttributes(clean)
 	if err != nil {
-		return archiveRow{}, 0, err
+		return err
 	}
-	attrs, service, err := logfields.NormalizeResource(rl.Resource().Attributes())
+	attrs, service, err := logfields.NormalizeResource(clean)
 	if err != nil {
 		// Preserve non-string service.name in its original typed map.
-		attrs, service = rl.Resource().Attributes(), "unknown_service"
+		attrs, service = clean, "unknown_service"
 	}
-	sc, err := logfields.EncodeAttributes(sl.Scope().Attributes())
+	row.ResourceEntityRefs = entityRefs(resource.Resource())
+	row.ResourceSchemaURL = resource.SchemaUrl()
+	row.ResourceDroppedAttributesCount = resource.Resource().DroppedAttributesCount()
+	row.ResourceRef = logfields.ResourceRef(attrs, res)
+	row.ServiceName = service
+	row.AuthScope = logfields.AuthScope(clean)
+	row.ResourceStrings, row.ResourceInts, row.ResourceDoubles = res.Strings, res.Ints, res.Doubles
+	row.ResourceBools, row.ResourceOther = res.Bools, res.Other
+	return nil
+}
+
+func (row *archiveRow) setScope(scope plog.ScopeLogs) error {
+	attrs, err := logfields.EncodeAttributes(sanitizedAttributes(scope.Scope().Attributes()))
 	if err != nil {
-		return archiveRow{}, 0, err
+		return err
 	}
-	cleanRecord := sl.LogRecords().At(0)
-	rec, err := logfields.EncodeAttributes(cleanRecord.Attributes())
+	row.ScopeSchemaURL = scope.SchemaUrl()
+	row.ScopeDroppedAttributesCount = scope.Scope().DroppedAttributesCount()
+	row.ScopeName = scope.Scope().Name()
+	row.ScopeVersion = scope.Scope().Version()
+	row.ScopeStrings, row.ScopeInts, row.ScopeDoubles = attrs.Strings, attrs.Ints, attrs.Doubles
+	row.ScopeBools, row.ScopeOther = attrs.Bools, attrs.Other
+	return nil
+}
+
+func (row *archiveRow) setRecord(record plog.LogRecord, ordinal int64) error {
+	attrs, err := logfields.EncodeAttributes(sanitizedAttributes(record.Attributes()))
 	if err != nil {
-		return archiveRow{}, 0, err
+		return err
 	}
-	body, bodyOther, err := logfields.Body(cleanRecord.Body())
+	value := record.Body()
+	if value.Type() == pcommon.ValueTypeMap || value.Type() == pcommon.ValueTypeSlice {
+		clean := pcommon.NewValueEmpty()
+		value.CopyTo(clean)
+		sanitizeValue(clean)
+		value = clean
+	}
+	row.Body, row.BodyOther, err = logfields.Body(value)
 	if err != nil {
-		return archiveRow{}, 0, err
+		return err
 	}
 	severity, _ := logfields.SeverityNumber(record.SeverityNumber())
-	row := archiveRow{
-		ResourceEntityRefs:             entityRefs(rl.Resource()),
-		ResourceSchemaURL:              rl.SchemaUrl(),
-		ScopeSchemaURL:                 sl.SchemaUrl(),
-		ResourceDroppedAttributesCount: rl.Resource().DroppedAttributesCount(),
-		ScopeDroppedAttributesCount:    sl.Scope().DroppedAttributesCount(),
-		DroppedAttributesCount:         record.DroppedAttributesCount(),
-		Flags:                          uint32(record.Flags()),
-		OriginalSeverityNumber:         int32(record.SeverityNumber()),
-		ResourceRef:                    logfields.ResourceRef(attrs, res),
-		ServiceName:                    service,
-		TraceID:                        record.TraceID(),
-		SpanID:                         record.SpanID(),
-		TraceFlags:                     uint32(record.Flags() & 0xff),
-		SeverityNumber:                 uint32(severity),
-		SeverityText:                   record.SeverityText(),
-		Body:                           body,
-		BodyOther:                      bodyOther,
-		ScopeName:                      sl.Scope().Name(),
-		ScopeVersion:                   sl.Scope().Version(),
-		SourceTimestamp:                record.Timestamp().AsTime().UnixNano(),
-		ObservedTimestamp:              record.ObservedTimestamp().AsTime().UnixNano(),
-		IngestedAt:                     ingested,
-		ResourceStrings:                res.Strings,
-		ResourceInts:                   res.Ints,
-		ResourceDoubles:                res.Doubles,
-		ResourceBools:                  res.Bools,
-		ResourceOther:                  res.Other,
-		ScopeStrings:                   sc.Strings,
-		ScopeInts:                      sc.Ints,
-		ScopeDoubles:                   sc.Doubles,
-		ScopeBools:                     sc.Bools,
-		ScopeOther:                     sc.Other,
-		Strings:                        rec.Strings,
-		Ints:                           rec.Ints,
-		Doubles:                        rec.Doubles,
-		Bools:                          rec.Bools,
-		Other:                          rec.Other,
-		SchemaVersion:                  schemaVersion,
-		PolicyVersion:                  policyVersion,
-		BatchID:                        batchID,
-		Ordinal:                        ordinal,
-		SourceUnixNano:                 uint64(record.Timestamp()),
-		ObservedUnixNano:               uint64(record.ObservedTimestamp()),
-		EventName:                      record.EventName(),
-		AuthScope:                      authScope(rl.Resource().Attributes()),
-	}
+	row.Ordinal = ordinal
+	row.EventName = record.EventName()
+	row.DroppedAttributesCount = record.DroppedAttributesCount()
+	row.Flags = uint32(record.Flags())
+	row.OriginalSeverityNumber = int32(record.SeverityNumber())
+	row.TraceID = record.TraceID()
+	row.SpanID = record.SpanID()
+	row.TraceFlags = uint32(record.Flags() & 0xff)
+	row.SeverityNumber = uint32(severity)
+	row.SeverityText = record.SeverityText()
+	row.SourceTimestamp = record.Timestamp().AsTime().UnixNano()
+	row.ObservedTimestamp = record.ObservedTimestamp().AsTime().UnixNano()
+	row.SourceUnixNano = uint64(record.Timestamp())
+	row.ObservedUnixNano = uint64(record.ObservedTimestamp())
+	row.Strings, row.Ints, row.Doubles = attrs.Strings, attrs.Ints, attrs.Doubles
+	row.Bools, row.Other = attrs.Bools, attrs.Other
 	switch {
 	case record.Timestamp() != 0:
 		row.Timestamp, row.TimestampSource = row.SourceTimestamp, "source"
@@ -251,17 +230,13 @@ func makeRow(resource plog.ResourceLogs, scope plog.ScopeLogs, record plog.LogRe
 	default:
 		row.TimestampSource = "missing"
 	}
-	return row, (&plog.ProtoMarshaler{}).LogsSize(selected) + 512, nil
+	return nil
 }
 
 func encodeRows(rows []archiveRow) ([]byte, error) {
 	var output bytes.Buffer
-	writer := parquet.NewGenericWriter[archiveRow](&output, parquet.MaxRowsPerRowGroup(int64(len(rows))))
-	if _, err := writer.Write(rows); err != nil {
+	if err := parquet.Write(&output, rows, parquet.MaxRowsPerRowGroup(int64(len(rows)))); err != nil {
 		return nil, errors.New("cannot encode archive Parquet")
-	}
-	if err := writer.Close(); err != nil {
-		return nil, errors.New("cannot seal archive Parquet")
 	}
 	file, err := parquet.OpenFile(bytes.NewReader(output.Bytes()), int64(output.Len()))
 	if err != nil || file.NumRows() != int64(len(rows)) {

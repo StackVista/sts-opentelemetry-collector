@@ -1,0 +1,85 @@
+# Log archive Parquet encoding
+
+The `stsarchiveparquet` extension encodes each batch of selected OTLP logs into
+one `archive-schema-v1` Parquet file. Enable the extension in the service and
+select it as the encoding for the `awss3` logs exporter:
+
+```yaml
+extensions:
+  stsarchiveparquet: {}
+exporters:
+  awss3/logs:
+    encoding: stsarchiveparquet
+    encoding_file_extension: parquet
+    s3uploader:
+      region: eu-west-1
+      s3_bucket: example-log-archive
+      s3_prefix: installations/example-installation/logs
+service:
+  extensions: [stsarchiveparquet]
+```
+
+The S3 exporter owns the sending queue, batching, object names and uploads.
+An empty or fully filtered batch produces no object. Each nonempty encoding
+gets a fresh batch UUID and a UTC `IngestedAt` clock shared by its rows.
+`IngestedAt` records when the archive worker encoded the batch, after any queue
+wait. A replay can create another occurrence of the same records.
+
+The archive excludes Cluster Observer object and snapshot records identified by
+the receiver scope, event domain and record attributes. An application EventName
+alone never excludes a log. Kubernetes Event objects remain eligible for upstream
+event routing. The encoder removes `sts_api_key`, `client_sts_api_key`, `server_sts_api_key`,
+authorization/proxy authorization, API-key and transport tenant attributes
+recursively from resource, scope, record and structured body maps. Keys are
+case insensitive and hyphens normalize to underscores.
+
+## Querying `archive-schema-v1`
+
+Files contain the hot fact columns (`Timestamp`, `ServiceName`, `Body`, `SeverityText`,
+`TraceId`, `EventName`, and others). Each row also contains its resource attributes.
+Use the same typed maps as the hot exporter:
+
+| Attribute location | Parquet columns |
+| --- | --- |
+| Resource | `ResourceStrings`, `ResourceInts`, `ResourceDoubles`, `ResourceBools`, `ResourceOther` |
+| Instrumentation scope | `ScopeStrings`, `ScopeInts`, `ScopeDoubles`, `ScopeBools`, `ScopeOther` |
+| Log record | `Strings`, `Ints`, `Doubles`, `Bools`, `Other` |
+
+```sql
+SELECT Timestamp, SeverityText, Body, ResourceStrings['container.id'] AS container
+FROM file('archive-schema-v1.parquet', Parquet)
+WHERE ResourceStrings['k8s.namespace.name'] = 'kube-system'
+  AND ResourceStrings['container.id'] = 'fixture-container'
+ORDER BY Timestamp;
+```
+
+Use `mapContains` to distinguish a missing key from a present empty string, zero or false.
+String messages are in `Body`. Structured bodies and complex attributes use the same OTLP
+AnyValue JSON as the hot table (`BodyOther` and the `Other` maps). `Timestamp` uses source time, then
+observed time. `TimestampSource = 'missing'` identifies records with neither clock. Raw nanosecond columns preserve the original clock values.
+
+The fact columns follow `otel_logs_v1` in StackState's `OtelLogsSchema.scala`. The typed
+maps from `otel_logs_resources_v1` (`ResourceSchema.scala`) are stored inline with the
+`Resource` prefix. Maps preserve the supplied attributes after credential removal, including
+a missing, empty or non-string `service.name`. `ServiceName` supplies `unknown_service` in
+those cases. `ResourceRef` follows the hot writer's normalized hash for hot-admissible resources.
+
+`ResourceEntityRefs` stores each OTLP entity reference with its type, schema URL and key lists.
+`ResourceSchemaUrl`, `ScopeSchemaUrl`, `ResourceDroppedAttributesCount`,
+`ScopeDroppedAttributesCount`, and `DroppedAttributesCount` retain the OTLP envelope metadata.
+`Flags` and `OriginalSeverityNumber` retain the supplied values; `TraceFlags` contains the low
+byte, and `SeverityNumber` maps unrecognized values to zero as in hot storage. `source_unix_nano`
+and `observed_unix_nano` retain the full unsigned clocks. `BodyOther` distinguishes an explicitly
+empty string from an unset body. The file stores one selected log per row; it does not store
+transport credentials, request framing, or empty resource/scope groups.
+
+ClickHouse reads `TimestampSource` as `String`, `SeverityNumber` and `TraceFlags` as `UInt32`,
+and `ResourceRef` as `FixedString(16)`. The [sample file](testdata/archive-schema-v1.parquet)
+contains a matching row for the query above. `batch_id` and `ordinal` identify an occurrence.
+
+## Local qualification
+
+Run `go test ./...` in this module to check the schema, typed values, credential
+removal and topology exclusion. Regenerate the frozen sample only when intended
+with `UPDATE_ARCHIVE_FIXTURE=1 go test -run TestQueryableParquetFixture`.
+See [OTLP ingestion qualification](../../test/ingestion/README.md) for delivery tests.

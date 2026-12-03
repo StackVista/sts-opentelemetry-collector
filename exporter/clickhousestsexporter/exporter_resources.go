@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/pdatautil"
 	"github.com/stackvista/sts-opentelemetry-collector/exporter/clickhousestsexporter/internal"
+	"github.com/stackvista/sts-opentelemetry-collector/exporter/clickhousestsexporter/logfields"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.uber.org/zap"
@@ -39,29 +40,12 @@ func NewResourceModel(resource pcommon.Resource) (*ResourceModel, error) {
 	}
 
 	resAttr := attributesToMap(resource.Attributes())
-	authScope := attributesToAuthScope(resource.Attributes())
+	authScope := logfields.AuthScope(resource.Attributes())
 	return &ResourceModel{
 		resourceRef: refUUID,
 		attributes:  resAttr,
 		authScope:   authScope,
 	}, nil
-}
-
-func attributesToAuthScope(attrs pcommon.Map) []string {
-	clusterName, ok := attrs.Get("k8s.cluster.name")
-	if ok {
-		namespaceName, nsok := attrs.Get("k8s.namespace.name")
-		if nsok {
-			return []string{
-				fmt.Sprintf("k8s.cluster.name:%s", clusterName.AsString()),
-				fmt.Sprintf("k8s.scope:%s/%s", clusterName.AsString(), namespaceName.AsString()),
-			}
-		}
-		return []string{
-			fmt.Sprintf("k8s.cluster.name:%s", clusterName.AsString()),
-		}
-	}
-	return []string{}
 }
 
 func NewResourceExporter(logger *zap.Logger, cfg *Config) (*ResourcesExporter, error) {

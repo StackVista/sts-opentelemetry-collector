@@ -6,12 +6,12 @@ use (
 	./connector/stsservicegraphconnector
 	./connector/topologyconnector
 	./exporter/clickhousestsexporter
-	./exporter/stslogarchiveexporter
 	./exporter/stskafkaexporter
 	./exporter/stsk8slogsexporter
 	./exporter/stsk8seventsexporter
 	./exporter/stsk8stopologyexporter
 	./exporter/ststopologyexporter
+	./extension/stsarchiveparquetencoding
 	./extension/servicetokenauthextension
 	./extension/stslogsagentextension
 	./extension/settingsproviderextension
