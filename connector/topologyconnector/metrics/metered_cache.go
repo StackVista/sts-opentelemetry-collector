@@ -162,6 +162,12 @@ func (m *MeteredCache[K, V]) Get(key K) (V, bool) {
 	return val, ok
 }
 
+func (m *MeteredCache[K, V]) Remove(key K) {
+	m.metricsLock.Lock()
+	defer m.metricsLock.Unlock()
+	m.cache.Remove(key)
+}
+
 func (m *MeteredCache[K, V]) Len() int {
 	return m.cache.Len()
 }

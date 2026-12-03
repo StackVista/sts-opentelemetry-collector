@@ -103,6 +103,7 @@ func TestExpressionRefManager_DeclarationChangesBypassDeduplication(t *testing.T
 		{name: "status changed", generation: 4, observedGeneration: 4, fieldSelector: "spec.message=unsupported", ready: "False", send: true},
 		{name: "unchanged blocked", generation: 4, observedGeneration: 4, fieldSelector: "spec.message=unsupported", ready: "False"},
 		{name: "status recovered", generation: 4, observedGeneration: 4, fieldSelector: "spec.message=unsupported", ready: "True", send: true},
+		{name: "status changed again", generation: 4, observedGeneration: 4, fieldSelector: "spec.message=unsupported", ready: "False", send: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := map[string]any{
@@ -126,7 +127,7 @@ func TestExpressionRefManager_DeclarationChangesBypassDeduplication(t *testing.T
 					"k8s.object.name": "manual",
 				}),
 			}
-			require.Equal(t, tc.send, deduplicator.ShouldSend(mapping.Identifier, settingsproto.LOGS, evalContext, 15*time.Minute))
+			require.Equal(t, tc.send, deduplicator.ShouldSend(mapping.Identifier, settingsproto.LOGS, "test/manual", evalContext, 15*time.Minute))
 		})
 	}
 }
