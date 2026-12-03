@@ -131,7 +131,7 @@ func newLogResourceModel(resource pcommon.Resource) (*logResourceModel, error) {
 	return &logResourceModel{
 		resourceRef: ref,
 		attributes:  attributes,
-		authScope:   attributesToAuthScope(attrs),
+		authScope:   logfields.AuthScope(attrs),
 		serviceName: serviceName,
 	}, nil
 }

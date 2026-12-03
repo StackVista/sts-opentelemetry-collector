@@ -1,25 +1,31 @@
 # Cold ingestion qualification
 
-From the repository root, build the local qualification distribution with the
-pinned OCB:
+Run from the repository root with Go, Python 3 and the product ClickHouse CLI on
+`PATH`. Use `--clickhouse /path/to/clickhouse` to select a specific binary.
 
 ```sh
 go install go.opentelemetry.io/collector/cmd/builder@v0.164.0
-builder --config test/ingestion/builder.yaml
-go -C exporter/stslogarchiveexporter build -o ../../test/ingestion/bin/otlp-fixture ./cmd/otlpfixture
+GOWORK=off builder --config test/ingestion/builder.yaml
+go -C extension/stsarchiveparquetencoding build -o ../../test/ingestion/bin/otlp-fixture ./cmd/otlpfixture
 python3 test/ingestion/qualify.py \
   --collector test/ingestion/bin/cold-ingest-collector \
   --grpc-client test/ingestion/bin/otlp-fixture
 ```
 
-The harness uses loopback HTTP/S3 fixtures and synthetic credentials only. It
-requires only Python's standard library. It sends synthetic records through
-the Collector's OTLP HTTP and gRPC receivers and holds an S3 PUT open while checking intake succeeds and hot storage
-receives both the first record and a second record sent during the blocked PUT.
-Releasing the PUT lets both archives complete. Separate cases fail data or
-manifest PUTs with HTTP 503, check the affected records still reach hot storage,
-and verify a fresh record produces an archive after S3 recovers. Each published
-manifest must reference data with the expected record and checksum.
+The harness sends synthetic logs through OTLP/HTTP and OTLP/gRPC. It uses
+loopback endpoints and synthetic credentials. Three individual OTLP requests
+must produce one Parquet file in `<prefix>/<UTC date>/data-logs_<uuidv7>.parquet`.
+Every uploaded object is read with `clickhouse local` to check the row bodies,
+batch identity, ordinals and removal of the transport credential. Reducing
+the exporter's input byte budget splits the same three requests into three
+individually readable files.
+
+A blocked S3 PUT fills a two-request exporter queue. Every request must still
+succeed and reach hot storage while the PUT is blocked, even after the cold
+batch processor reports queue overflow. The test then releases the PUT and
+checks which records reached S3. Another case fails one PUT with HTTP 503 and
+checks both hot delivery and successful archival of a fresh request after S3
+recovers.
 
 For the actual ClickHouse hot exporter, supply an existing local database with
 the log/resource/helper schema from the ClickHouse integration fixtures:

@@ -238,6 +238,19 @@ func appendLogResourceField(data []byte, value string) []byte {
 	return append(data, value...)
 }
 
+// AuthScope derives the Kubernetes authorization scopes stored with telemetry.
+func AuthScope(attrs pcommon.Map) []string {
+	cluster, ok := attrs.Get("k8s.cluster.name")
+	if !ok {
+		return []string{}
+	}
+	result := []string{"k8s.cluster.name:" + cluster.AsString()}
+	if namespace, exists := attrs.Get("k8s.namespace.name"); exists {
+		result = append(result, "k8s.scope:"+cluster.AsString()+"/"+namespace.AsString())
+	}
+	return result
+}
+
 func NormalizeResource(attrs pcommon.Map) (pcommon.Map, string, error) {
 	service, exists := attrs.Get("service.name")
 	if !exists || (service.Type() == pcommon.ValueTypeStr && service.Str() == "") {

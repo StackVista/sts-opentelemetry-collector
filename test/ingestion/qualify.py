@@ -3,11 +3,12 @@
 
 import argparse
 import contextlib
-import hashlib
+from datetime import datetime, timezone
 import http.server
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import socket
 import subprocess
@@ -17,6 +18,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 
 
 def free_port():
@@ -37,7 +39,7 @@ def wait_until(check, seconds=10):
 class Fixture:
     def __init__(self):
         self.objects = {}
-        self.fail = ""
+        self.fail_put = False
         self.allow_put = threading.Event()
         self.allow_put.set()
         self.put_started = threading.Event()
@@ -69,24 +71,17 @@ class Fixture:
                 if not fixture.allow_put.wait(30):
                     self.respond(504)
                     return
-                if fixture.fail == "data" or (fixture.fail == "manifest" and key.endswith(".json")):
+                if fixture.fail_put:
                     with fixture.lock:
                         fixture.failed_keys.append(key)
                     self.respond(503, b"<Error><Code>ServiceUnavailable</Code></Error>", "application/xml")
                     return
-                assert self.headers.get("If-None-Match") == "*", "unconditional object write"
                 with fixture.lock:
                     if key in fixture.objects:
                         self.respond(412)
                         return
                     fixture.objects[key] = body
                 self.respond(200)
-
-            def do_GET(self):
-                key = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
-                with fixture.lock:
-                    body = fixture.objects.get(key)
-                self.respond(404 if body is None else 200, body or b"")
 
             def do_POST(self):
                 body = self.rfile.read(int(self.headers["Content-Length"]))
@@ -162,7 +157,10 @@ def http_export(port, marker):
         return error.code, error.read()
 
 
-def platform_config(port, grpc_port, fixture_port, hot_name, hot_config):
+def platform_config(port, grpc_port, fixture_port, hot_name, hot_config, case):
+    batch_rows = 3 if case in ("aggregate", "byte_split") else 1
+    batch_bytes = 220 if case == "byte_split" else 16777216
+    capacity = 2 if case == "queue_full" else 64
     return f"""
 receivers:
   otlp:
@@ -171,19 +169,47 @@ receivers:
         endpoint: 127.0.0.1:{port}
       grpc:
         endpoint: 127.0.0.1:{grpc_port}
+connectors:
+  forward: {{}}
+processors:
+  batch/logArchive:
+    timeout: 5s
+    send_batch_size: {batch_rows}
+    send_batch_max_size: {batch_rows}
+extensions:
+  stsarchiveparquet: {{}}
 exporters:
 {hot_config}
-  stslogarchive/logs:
-    bucket: fixture
-    region: eu-west-1
-    prefix: installations/fixture/logs
-    endpoint: http://127.0.0.1:{fixture_port}
-    s3_force_path_style: true
+  awss3/logs:
+    encoding: stsarchiveparquet
+    encoding_file_extension: parquet
+    s3uploader:
+      region: eu-west-1
+      s3_bucket: fixture
+      s3_prefix: installations/fixture/logs
+      endpoint: http://127.0.0.1:{fixture_port}
+      s3_force_path_style: true
+      s3_partition_timezone: UTC
+      s3_partition_format: "%Y-%m-%d"
+      file_prefix: data-
+      unique_key_func_name: uuidv7
+      retry_max_attempts: 1
     timeout: 30s
-    max_concurrent_requests: 1
-    max_records_per_file: 2
-    max_bytes_per_file: 16777216
+    retry_on_failure:
+      enabled: false
+    sending_queue:
+      enabled: true
+      sizer: requests
+      queue_size: {capacity}
+      num_consumers: 1
+      block_on_overflow: false
+      wait_for_result: false
+      batch:
+        sizer: bytes
+        min_size: 1
+        max_size: {batch_bytes}
 service:
+  extensions: [stsarchiveparquet]
   telemetry:
     logs:
       level: debug
@@ -192,7 +218,14 @@ service:
   pipelines:
     logs:
       receivers: [otlp]
-      exporters: [{hot_name}, stslogarchive/logs]
+      exporters: [forward]
+    logs/hot:
+      receivers: [forward]
+      exporters: [{hot_name}]
+    logs/archive:
+      receivers: [forward]
+      processors: [batch/logArchive]
+      exporters: [awss3/logs]
 """
 
 
@@ -230,21 +263,27 @@ def assert_hot_received(args, fixture, marker):
     wait_until(present)
 
 
-def archive_payloads(fixture):
-    with fixture.lock:
-        objects = fixture.objects.copy()
-    payloads = []
-    for key, body in objects.items():
-        if not key.endswith("/manifest.json"):
-            continue
-        manifest = json.loads(body)
-        assert manifest["rows"] == 1 and len(manifest["files"]) == 1, manifest
-        entry = manifest["files"][0]
-        payload = objects["/fixture/" + entry["key"]]
-        assert hashlib.sha256(payload).hexdigest() == entry["sha256"], key
-        assert b"fixture-transport-credential" not in payload, key
-        payloads.append(payload)
-    return payloads
+def archive_batches(fixture, clickhouse):
+    batches = []
+    for key, body in fixture.objects.items():
+        match = re.fullmatch(r"/fixture/installations/fixture/logs/(\d{4}-\d{2}-\d{2})/"
+                             r"data-logs_([0-9a-f-]{36})\.parquet", key)
+        assert match, key
+        object_id = uuid.UUID(match[2])
+        assert object_id.version == 7, key
+        timestamp = (object_id.int >> 80) / 1000
+        assert match[1] == datetime.fromtimestamp(timestamp, timezone.utc).date().isoformat(), key
+        query = "SELECT Body, ResourceStrings, batch_id, ordinal FROM table ORDER BY ordinal FORMAT JSONEachRow"
+        data = subprocess.check_output([clickhouse, "local", "--max_threads", "2", "--input-format", "Parquet",
+                                        "--query", query], input=body, timeout=15)
+        rows = [json.loads(line) for line in data.splitlines()]
+        assert rows and len({row["batch_id"] for row in rows}) == 1, key
+        assert [int(row["ordinal"]) for row in rows] == list(range(len(rows))), key
+        for row in rows:
+            assert row["ResourceStrings"] == {"k8s.cluster.name": "fixture"}, row
+        assert b"fixture-transport-credential" not in body, key
+        batches.append([row["Body"] for row in rows])
+    return batches
 
 
 def platform_case(args, directory, protocol, case):
@@ -268,48 +307,59 @@ def platform_case(args, directory, protocol, case):
       enabled: false
     retry_on_failure:
       enabled: false"""
-        config = platform_config(port, grpc_port, fixture_port, hot_name, hot_config)
-        fixture.fail = {"cold_failure": "data", "manifest_failure": "manifest"}.get(case, "")
-        slow = case == "slow_cold"
-        hot_ok = case != "hot_failure"
-        if slow:
+        config = platform_config(port, grpc_port, fixture_port, hot_name, hot_config, case)
+        fixture.fail_put = case == "cold_failure"
+        if case == "queue_full":
             fixture.allow_put.clear()
-        if not hot_ok:
+        if case == "hot_failure":
             fixture.hot_status = 503
-        with collector(args.collector, config, directory, protocol + "-" + case):
-            expected_archives = [marker]
+        markers = [marker]
+        run_name = protocol + "-" + case
+        with collector(args.collector, config, directory, run_name):
             try:
-                status = export(args, protocol, port, grpc_port, marker, hot_ok)
-                if hot_ok:
-                    assert_hot_received(args, fixture, marker)
-                if slow:
-                    assert fixture.put_started.wait(5), "archive worker did not reach S3"
-                    second_marker = f"during-blocked-put-{time.time_ns()}"
-                    export(args, protocol, port, grpc_port, second_marker)
-                    assert_hot_received(args, fixture, second_marker)
-                    expected_archives.append(second_marker)
-                    assert not archive_payloads(fixture), "S3 gate unexpectedly open"
-                if fixture.fail:
+                status = export(args, protocol, port, grpc_port, marker, case != "hot_failure")
+                if case == "queue_full":
+                    assert fixture.put_started.wait(5), "S3 did not receive the blocked upload"
+                    markers.extend(f"queued-{i}-{time.time_ns()}" for i in range(8))
+                elif case in ("aggregate", "byte_split"):
+                    markers.extend(f"batched-{i}-{time.time_ns()}" for i in range(2))
+                elif case == "cold_failure":
                     wait_until(lambda: bool(fixture.failed_keys))
-                    assert not archive_payloads(fixture), "failed batch has a manifest"
-                    fixture.fail = ""
-                    marker = "recovered-" + marker
-                    expected_archives = [marker]
-                    export(args, protocol, port, grpc_port, marker)
                     assert_hot_received(args, fixture, marker)
+                    fixture.fail_put = False
+                    markers.append(f"recovered-{time.time_ns()}")
+                for value in markers[1:]:
+                    export(args, protocol, port, grpc_port, value)
+                if case != "hot_failure":
+                    for value in markers:
+                        assert_hot_received(args, fixture, value)
+                else:
+                    assert fixture.attempts and not fixture.accepted
+                if case == "queue_full":
+                    wait_until(lambda: "sending queue is full" in (directory / (run_name + ".log")).read_text())
+                    assert not fixture.objects, "S3 gate unexpectedly open"
             finally:
                 fixture.allow_put.set()
-            wait_until(lambda: len(archive_payloads(fixture)) >= len(expected_archives))
-            payloads = archive_payloads(fixture)
-            assert len(payloads) == len(expected_archives), "unexpected committed batch"
-            for expected in expected_archives:
-                assert any(expected.encode() in payload for payload in payloads), expected
-        return {"case": case, "protocol": protocol, "status": status, "manifests": len(payloads),
+            wait_until(lambda: bool(fixture.objects))
+        batches = archive_batches(fixture, args.clickhouse)
+        if case == "queue_full":
+            assert all(len(batch) == 1 for batch in batches), batches
+            archived = [batch[0] for batch in batches]
+            assert marker in archived and set(archived) < set(markers), batches
+            assert len(set(archived)) == len(archived), batches
+        elif case == "byte_split":
+            assert sorted(batches) == sorted([value] for value in markers), batches
+        else:
+            expected = markers[1:] if case == "cold_failure" else markers
+            assert batches == [expected], batches
+        assert len(fixture.failed_keys) == (1 if case == "cold_failure" else 0), fixture.failed_keys
+        return {"case": case, "protocol": protocol, "status": status, "parquet_files": len(batches),
+                "archived_rows": sum(map(len, batches)), "requests": len(markers),
                 "hot": hot_name, "failed_puts": len(fixture.failed_keys)}
 
 
 def platform_cases(args, directory):
-    cases = ["slow_cold", "cold_failure", "manifest_failure"]
+    cases = ["aggregate", "byte_split", "cold_failure", "queue_full"]
     if not args.clickhouse_native:
         cases.append("hot_failure")
     return [platform_case(args, directory, protocol, case)
@@ -453,7 +503,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--collector", required=True)
     parser.add_argument("--agent-collector", default="", help="separate shipped agent binary for durable replay")
-    parser.add_argument("--grpc-client", default="", help="optional compiled stslogarchive/cmd/otlpfixture client")
+    parser.add_argument("--grpc-client", default="", help="optional compiled cmd/otlpfixture client")
+    parser.add_argument("--clickhouse", default="clickhouse", help="ClickHouse binary for reading Parquet locally")
     parser.add_argument("--clickhouse-native", default="")
     parser.add_argument("--clickhouse-http", default="")
     parser.add_argument("--output", type=Path)
