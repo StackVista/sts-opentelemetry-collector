@@ -74,6 +74,13 @@ func TestEntityEventsStackPackFixtures(t *testing.T) {
 			var relations []*topostreamv1.TopologyStreamRelation
 			var deletions []string
 			for _, result := range results {
+				if replacement := result.Message.GetTopologyStreamReplaceRelationsData(); replacement != nil {
+					require.Equal(t, "demo-observer", replacement.Publisher)
+					require.NotEmpty(t, replacement.SourceIdentifier)
+					require.EqualValues(t, 900000, replacement.ExpiryIntervalMs)
+					relations = append(relations, replacement.Relations...)
+					continue
+				}
 				data := result.Message.GetTopologyStreamRepeatElementsData()
 				require.NotNil(t, data)
 				require.Empty(t, data.Errors)

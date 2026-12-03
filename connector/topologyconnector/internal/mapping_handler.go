@@ -21,6 +21,7 @@ const (
 	ActionContinue Action = "CONTINUE"
 	ActionCreate   Action = "CREATE"
 	ActionDelete   Action = "DELETE"
+	ActionReplace  Action = "REPLACE"
 )
 
 // MappingHandler evaluates mapping conditions and triggers mapping execution.
@@ -58,7 +59,7 @@ func (h *MappingHandler[T]) HandleVisitLevel(
 	}
 
 	switch act {
-	case ActionCreate, ActionDelete:
+	case ActionCreate, ActionDelete, ActionReplace:
 		h.ExecuteMappingFunc(ctx, evalCtx, act)
 		return VisitSkip
 	case ActionContinue:
@@ -87,7 +88,7 @@ func (h *MappingHandler[T]) HandleTerminalVisit(
 	}
 
 	switch act {
-	case ActionCreate:
+	case ActionCreate, ActionReplace:
 		h.ExecuteMappingFunc(ctx, evalCtx, act)
 	case ActionDelete:
 		if h.MappingCtx.BaseCtx.Signal == settingsproto.LOGS {
@@ -114,10 +115,10 @@ func (h *MappingHandler[T]) evaluateAction(
 	}
 
 	switch Action(act) {
-	case ActionContinue, ActionCreate, ActionDelete:
+	case ActionContinue, ActionCreate, ActionDelete, ActionReplace:
 		return Action(act), nil
 	default:
-		return "", fmt.Errorf("unknown action value: %q, expected one of CONTINUE, CREATE, DELETE", act)
+		return "", fmt.Errorf("unknown action value: %q, expected one of CONTINUE, CREATE, DELETE, REPLACE", act)
 	}
 }
 
@@ -193,6 +194,17 @@ func (v *MappingContext[T]) ExecuteMapping(
 	action Action,
 ) {
 	switch action {
+	case ActionReplace:
+		switch mapping := any(v.Mapping).(type) {
+		case settingsproto.OtelRelationMapping:
+			v.handleRelationReplace(ctx, evalCtx, mapping)
+		default:
+			errs := []error{fmt.Errorf("REPLACE is only supported for relation mappings")}
+			*v.BaseCtx.Results = append(
+				*v.BaseCtx.Results, *ErrorsToMessageWithKey(&errs, v.Mapping, v.effectiveCollectionTimestamp(evalCtx)),
+			)
+			v.BaseCtx.MetricsRecorder.IncMappingErrors(ctx, 1, settingsproto.SettingTypeOtelComponentMapping, v.BaseCtx.Signal)
+		}
 	case ActionCreate:
 		// Perform pre-mapping deduplication for CREATE
 		send := v.BaseCtx.Deduplicator.ShouldSend(
