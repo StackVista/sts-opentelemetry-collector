@@ -590,6 +590,77 @@ func (x *TopologyStreamRepeatElementsData) GetSpecificity() float64 {
 	return 0
 }
 
+// Complete outgoing relationship set, scoped by datasource, publisher and source.
+// Keep the entire set in one message and route by publisher + source, not relation ID.
+type TopologyStreamReplaceRelationsData struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	ExpiryIntervalMs int64                  `protobuf:"varint,1,opt,name=expiry_interval_ms,json=expiryIntervalMs,proto3" json:"expiry_interval_ms,omitempty"`
+	Publisher        string                 `protobuf:"bytes,2,opt,name=publisher,proto3" json:"publisher,omitempty"`
+	SourceIdentifier string                 `protobuf:"bytes,3,opt,name=source_identifier,json=sourceIdentifier,proto3" json:"source_identifier,omitempty"`
+	// Empty clears the set. Invalid or incomplete sets must not be published.
+	Relations     []*TopologyStreamRelation `protobuf:"bytes,4,rep,name=relations,proto3" json:"relations,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TopologyStreamReplaceRelationsData) Reset() {
+	*x = TopologyStreamReplaceRelationsData{}
+	mi := &file_topo_stream_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TopologyStreamReplaceRelationsData) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TopologyStreamReplaceRelationsData) ProtoMessage() {}
+
+func (x *TopologyStreamReplaceRelationsData) ProtoReflect() protoreflect.Message {
+	mi := &file_topo_stream_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TopologyStreamReplaceRelationsData.ProtoReflect.Descriptor instead.
+func (*TopologyStreamReplaceRelationsData) Descriptor() ([]byte, []int) {
+	return file_topo_stream_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *TopologyStreamReplaceRelationsData) GetExpiryIntervalMs() int64 {
+	if x != nil {
+		return x.ExpiryIntervalMs
+	}
+	return 0
+}
+
+func (x *TopologyStreamReplaceRelationsData) GetPublisher() string {
+	if x != nil {
+		return x.Publisher
+	}
+	return ""
+}
+
+func (x *TopologyStreamReplaceRelationsData) GetSourceIdentifier() string {
+	if x != nil {
+		return x.SourceIdentifier
+	}
+	return ""
+}
+
+func (x *TopologyStreamReplaceRelationsData) GetRelations() []*TopologyStreamRelation {
+	if x != nil {
+		return x.Relations
+	}
+	return nil
+}
+
 // *
 // == Possible Messages
 //
@@ -610,6 +681,7 @@ type TopologyStreamMessage struct {
 	//	*TopologyStreamMessage_TopologyStreamSnapshotData
 	//	*TopologyStreamMessage_TopologyStreamRepeatElementsData
 	//	*TopologyStreamMessage_TopologyStreamRemove
+	//	*TopologyStreamMessage_TopologyStreamReplaceRelationsData
 	Payload       isTopologyStreamMessage_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -617,7 +689,7 @@ type TopologyStreamMessage struct {
 
 func (x *TopologyStreamMessage) Reset() {
 	*x = TopologyStreamMessage{}
-	mi := &file_topo_stream_proto_msgTypes[6]
+	mi := &file_topo_stream_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -629,7 +701,7 @@ func (x *TopologyStreamMessage) String() string {
 func (*TopologyStreamMessage) ProtoMessage() {}
 
 func (x *TopologyStreamMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_topo_stream_proto_msgTypes[6]
+	mi := &file_topo_stream_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -642,7 +714,7 @@ func (x *TopologyStreamMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TopologyStreamMessage.ProtoReflect.Descriptor instead.
 func (*TopologyStreamMessage) Descriptor() ([]byte, []int) {
-	return file_topo_stream_proto_rawDescGZIP(), []int{6}
+	return file_topo_stream_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *TopologyStreamMessage) GetCollectionTimestamp() int64 {
@@ -693,6 +765,15 @@ func (x *TopologyStreamMessage) GetTopologyStreamRemove() *TopologyStreamRemove 
 	return nil
 }
 
+func (x *TopologyStreamMessage) GetTopologyStreamReplaceRelationsData() *TopologyStreamReplaceRelationsData {
+	if x != nil {
+		if x, ok := x.Payload.(*TopologyStreamMessage_TopologyStreamReplaceRelationsData); ok {
+			return x.TopologyStreamReplaceRelationsData
+		}
+	}
+	return nil
+}
+
 type isTopologyStreamMessage_Payload interface {
 	isTopologyStreamMessage_Payload()
 }
@@ -709,11 +790,17 @@ type TopologyStreamMessage_TopologyStreamRemove struct {
 	TopologyStreamRemove *TopologyStreamRemove `protobuf:"bytes,5,opt,name=topology_stream_remove,json=topologyStreamRemove,proto3,oneof"`
 }
 
+type TopologyStreamMessage_TopologyStreamReplaceRelationsData struct {
+	TopologyStreamReplaceRelationsData *TopologyStreamReplaceRelationsData `protobuf:"bytes,6,opt,name=topology_stream_replace_relations_data,json=topologyStreamReplaceRelationsData,proto3,oneof"`
+}
+
 func (*TopologyStreamMessage_TopologyStreamSnapshotData) isTopologyStreamMessage_Payload() {}
 
 func (*TopologyStreamMessage_TopologyStreamRepeatElementsData) isTopologyStreamMessage_Payload() {}
 
 func (*TopologyStreamMessage_TopologyStreamRemove) isTopologyStreamMessage_Payload() {}
+
+func (*TopologyStreamMessage_TopologyStreamReplaceRelationsData) isTopologyStreamMessage_Payload() {}
 
 var File_topo_stream_proto protoreflect.FileDescriptor
 
@@ -771,13 +858,19 @@ const file_topo_stream_proto_rawDesc = "" +
 	"\x06errors\x18\x04 \x03(\v2\x1f.topo_stream.v1.TopoStreamErrorR\x06errors\x12A\n" +
 	"\x1ddelete_component_external_ids\x18\x05 \x03(\tR\x1adeleteComponentExternalIds\x12?\n" +
 	"\x1cdelete_relation_external_ids\x18\x06 \x03(\tR\x19deleteRelationExternalIds\x12 \n" +
-	"\vspecificity\x18\a \x01(\x01R\vspecificity\"\xda\x03\n" +
+	"\vspecificity\x18\a \x01(\x01R\vspecificity\"\xe3\x01\n" +
+	"\"TopologyStreamReplaceRelationsData\x12,\n" +
+	"\x12expiry_interval_ms\x18\x01 \x01(\x03R\x10expiryIntervalMs\x12\x1c\n" +
+	"\tpublisher\x18\x02 \x01(\tR\tpublisher\x12+\n" +
+	"\x11source_identifier\x18\x03 \x01(\tR\x10sourceIdentifier\x12D\n" +
+	"\trelations\x18\x04 \x03(\v2&.topo_stream.v1.TopologyStreamRelationR\trelations\"\xe5\x04\n" +
 	"\x15TopologyStreamMessage\x121\n" +
 	"\x14collection_timestamp\x18\x01 \x01(\x03R\x13collectionTimestamp\x12/\n" +
 	"\x13submitted_timestamp\x18\x02 \x01(\x03R\x12submittedTimestamp\x12o\n" +
 	"\x1dtopology_stream_snapshot_data\x18\x03 \x01(\v2*.topo_stream.v1.TopologyStreamSnapshotDataH\x00R\x1atopologyStreamSnapshotData\x12\x82\x01\n" +
 	"$topology_stream_repeat_elements_data\x18\x04 \x01(\v20.topo_stream.v1.TopologyStreamRepeatElementsDataH\x00R topologyStreamRepeatElementsData\x12\\\n" +
-	"\x16topology_stream_remove\x18\x05 \x01(\v2$.topo_stream.v1.TopologyStreamRemoveH\x00R\x14topologyStreamRemoveB\t\n" +
+	"\x16topology_stream_remove\x18\x05 \x01(\v2$.topo_stream.v1.TopologyStreamRemoveH\x00R\x14topologyStreamRemove\x12\x88\x01\n" +
+	"&topology_stream_replace_relations_data\x18\x06 \x01(\v22.topo_stream.v1.TopologyStreamReplaceRelationsDataH\x00R\"topologyStreamReplaceRelationsDataB\t\n" +
 	"\apayload*\xd4\x01\n" +
 	"$TopologyStreamRelationDependencyType\x128\n" +
 	"4TOPOLOGY_STREAM_RELATION_DEPENDENCY_TYPE_UNSPECIFIED\x10\x00\x129\n" +
@@ -798,21 +891,22 @@ func file_topo_stream_proto_rawDescGZIP() []byte {
 }
 
 var file_topo_stream_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_topo_stream_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_topo_stream_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_topo_stream_proto_goTypes = []any{
-	(TopologyStreamRelationDependencyType)(0), // 0: topo_stream.v1.TopologyStreamRelationDependencyType
-	(*TopologyStreamComponent)(nil),           // 1: topo_stream.v1.TopologyStreamComponent
-	(*TopologyStreamRelation)(nil),            // 2: topo_stream.v1.TopologyStreamRelation
-	(*TopologyStreamRemove)(nil),              // 3: topo_stream.v1.TopologyStreamRemove
-	(*TopoStreamError)(nil),                   // 4: topo_stream.v1.TopoStreamError
-	(*TopologyStreamSnapshotData)(nil),        // 5: topo_stream.v1.TopologyStreamSnapshotData
-	(*TopologyStreamRepeatElementsData)(nil),  // 6: topo_stream.v1.TopologyStreamRepeatElementsData
-	(*TopologyStreamMessage)(nil),             // 7: topo_stream.v1.TopologyStreamMessage
-	(*structpb.Struct)(nil),                   // 8: google.protobuf.Struct
+	(TopologyStreamRelationDependencyType)(0),  // 0: topo_stream.v1.TopologyStreamRelationDependencyType
+	(*TopologyStreamComponent)(nil),            // 1: topo_stream.v1.TopologyStreamComponent
+	(*TopologyStreamRelation)(nil),             // 2: topo_stream.v1.TopologyStreamRelation
+	(*TopologyStreamRemove)(nil),               // 3: topo_stream.v1.TopologyStreamRemove
+	(*TopoStreamError)(nil),                    // 4: topo_stream.v1.TopoStreamError
+	(*TopologyStreamSnapshotData)(nil),         // 5: topo_stream.v1.TopologyStreamSnapshotData
+	(*TopologyStreamRepeatElementsData)(nil),   // 6: topo_stream.v1.TopologyStreamRepeatElementsData
+	(*TopologyStreamReplaceRelationsData)(nil), // 7: topo_stream.v1.TopologyStreamReplaceRelationsData
+	(*TopologyStreamMessage)(nil),              // 8: topo_stream.v1.TopologyStreamMessage
+	(*structpb.Struct)(nil),                    // 9: google.protobuf.Struct
 }
 var file_topo_stream_proto_depIdxs = []int32{
-	8,  // 0: topo_stream.v1.TopologyStreamComponent.resource_definition:type_name -> google.protobuf.Struct
-	8,  // 1: topo_stream.v1.TopologyStreamComponent.status_data:type_name -> google.protobuf.Struct
+	9,  // 0: topo_stream.v1.TopologyStreamComponent.resource_definition:type_name -> google.protobuf.Struct
+	9,  // 1: topo_stream.v1.TopologyStreamComponent.status_data:type_name -> google.protobuf.Struct
 	0,  // 2: topo_stream.v1.TopologyStreamRelation.dependency_type:type_name -> topo_stream.v1.TopologyStreamRelationDependencyType
 	1,  // 3: topo_stream.v1.TopologyStreamSnapshotData.components:type_name -> topo_stream.v1.TopologyStreamComponent
 	2,  // 4: topo_stream.v1.TopologyStreamSnapshotData.relations:type_name -> topo_stream.v1.TopologyStreamRelation
@@ -820,14 +914,16 @@ var file_topo_stream_proto_depIdxs = []int32{
 	1,  // 6: topo_stream.v1.TopologyStreamRepeatElementsData.components:type_name -> topo_stream.v1.TopologyStreamComponent
 	2,  // 7: topo_stream.v1.TopologyStreamRepeatElementsData.relations:type_name -> topo_stream.v1.TopologyStreamRelation
 	4,  // 8: topo_stream.v1.TopologyStreamRepeatElementsData.errors:type_name -> topo_stream.v1.TopoStreamError
-	5,  // 9: topo_stream.v1.TopologyStreamMessage.topology_stream_snapshot_data:type_name -> topo_stream.v1.TopologyStreamSnapshotData
-	6,  // 10: topo_stream.v1.TopologyStreamMessage.topology_stream_repeat_elements_data:type_name -> topo_stream.v1.TopologyStreamRepeatElementsData
-	3,  // 11: topo_stream.v1.TopologyStreamMessage.topology_stream_remove:type_name -> topo_stream.v1.TopologyStreamRemove
-	12, // [12:12] is the sub-list for method output_type
-	12, // [12:12] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	2,  // 9: topo_stream.v1.TopologyStreamReplaceRelationsData.relations:type_name -> topo_stream.v1.TopologyStreamRelation
+	5,  // 10: topo_stream.v1.TopologyStreamMessage.topology_stream_snapshot_data:type_name -> topo_stream.v1.TopologyStreamSnapshotData
+	6,  // 11: topo_stream.v1.TopologyStreamMessage.topology_stream_repeat_elements_data:type_name -> topo_stream.v1.TopologyStreamRepeatElementsData
+	3,  // 12: topo_stream.v1.TopologyStreamMessage.topology_stream_remove:type_name -> topo_stream.v1.TopologyStreamRemove
+	7,  // 13: topo_stream.v1.TopologyStreamMessage.topology_stream_replace_relations_data:type_name -> topo_stream.v1.TopologyStreamReplaceRelationsData
+	14, // [14:14] is the sub-list for method output_type
+	14, // [14:14] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_topo_stream_proto_init() }
@@ -836,10 +932,11 @@ func file_topo_stream_proto_init() {
 		return
 	}
 	file_topo_stream_proto_msgTypes[4].OneofWrappers = []any{}
-	file_topo_stream_proto_msgTypes[6].OneofWrappers = []any{
+	file_topo_stream_proto_msgTypes[7].OneofWrappers = []any{
 		(*TopologyStreamMessage_TopologyStreamSnapshotData)(nil),
 		(*TopologyStreamMessage_TopologyStreamRepeatElementsData)(nil),
 		(*TopologyStreamMessage_TopologyStreamRemove)(nil),
+		(*TopologyStreamMessage_TopologyStreamReplaceRelationsData)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -847,7 +944,7 @@ func file_topo_stream_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_topo_stream_proto_rawDesc), len(file_topo_stream_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   7,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

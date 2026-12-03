@@ -112,6 +112,13 @@ func TestNewLog_EmptyBody(t *testing.T) {
 	}
 }
 
+func TestNewLog_PreservesBodyTypes(t *testing.T) {
+	for _, body := range []any{nil, true, int64(42), 1.5, []any{"text", int64(7), false, nil}} {
+		log := internal.NewLog("entity.state", body, nil)
+		require.Equal(t, body, log.ToMap()["body"])
+	}
+}
+
 func TestNewResource_stripsSensitiveAttributes(t *testing.T) {
 	attrs := map[string]any{
 		"service.name":           "my-service",

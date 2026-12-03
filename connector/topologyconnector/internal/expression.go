@@ -59,6 +59,7 @@ type ExpressionEvalContext struct {
 	Scope     *Scope
 	Resource  *Resource
 	Vars      map[string]any
+	Item      any
 
 	// CollectionTimestampMs is the per-element collection time (ms) derived from the leaf OTel signal
 	// (log/span/datapoint). 0 means none was available; callers fall back to the collector's processing time.
@@ -166,6 +167,7 @@ func (ec *ExpressionEvalContext) CloneWithVariables(vars map[string]any) *Expres
 		Scope:                 ec.Scope,
 		Resource:              ec.Resource,
 		Vars:                  vars,
+		Item:                  ec.Item,
 		CollectionTimestampMs: ec.CollectionTimestampMs,
 	}
 }
@@ -179,6 +181,7 @@ func NewCELEvaluator(ctx context.Context, cacheSettings metrics.MeteredCacheSett
 		cel.Variable("scope", cel.MapType(cel.StringType, cel.DynType)),
 		cel.Variable("resource", cel.MapType(cel.StringType, cel.DynType)),
 		cel.Variable("vars", cel.MapType(cel.StringType, cel.DynType)),
+		cel.Variable("item", cel.DynType),
 		// NOTE: The OptionalTypes library enables type conversion of values accessed via bracket notation map indexing.
 		// When accessing map values with brackets (e.g., span.attributes["key"]), the returned value has type 'dyn'.
 		// Without OptionalTypes, string() conversion fails:
@@ -443,6 +446,9 @@ func (e *CelEvaluator) evaluateProgram(prog cel.Program, ctx *ExpressionEvalCont
 	runtimeVars := map[string]interface{}{
 		"resource": ctx.Resource.ToMap(),
 		"vars":     ctx.Vars,
+	}
+	if ctx.Item != nil {
+		runtimeVars["item"] = ctx.Item
 	}
 
 	if ctx.Scope != nil {
