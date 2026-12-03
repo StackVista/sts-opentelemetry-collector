@@ -44,18 +44,5 @@ each record while the S3 fault is active. Synthetic test rows remain in the
 local database. The loopback OTLP hot fixture also checks that a synchronous
 hot error reaches the caller while the cold archive succeeds.
 
-The native agent case appends individual records during a destination outage
-until its persistent exporter queue fills. It verifies retryable saturation,
-forces SIGKILL and withholds the input file during restart. An admitted record
-must reach the recovered destination from the persistent queue before the test
-restores the file and waits for every remaining record, including those previously
-rejected at admission. Accepted duplicates are permitted. Node-local retained
-disk is required; permanent disk loss and invalid/oversized records remain
-unsupported. The agent removes admitted records from its queue after platform
-acceptance. Cold archive writes happen asynchronously and can be lost.
-
-Logs and `results.json` go under `--output`, or a temporary directory. The
-qualification binary contains both agent and server test components; shipped
-distribution registration remains in the two root builder manifests.
-Use `--collector <full-server> --agent-collector <full-agent>` to qualify the
-separate shipped distributions, or `--platform-only` to skip agent replay.
+Logs and `results.json` go under `--output`, or a temporary directory.
+Use `--collector <full-server>` to run the same checks against the server distribution.

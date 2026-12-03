@@ -3,7 +3,6 @@
 Delivery controls admission and completion of synchronous Filelog exports.
 Its purpose is to let admitted exports finish during receiver shutdown while
 keeping their concurrency, exported chunk size and execution time bounded.
-The properties below describe the default `synchronous` delivery mode.
 
 ## Properties
 
@@ -98,33 +97,3 @@ drain does not establish checkpoint persistence.
 [Delivery tests](delivery_test.go) exercise admission, cancellation, deadlines
 and shutdown; [exporter-helper tests](delivery_helper_test.go) exercise the retry
 outcomes observed by delivery.
-
-## Opt-in native durable queue
-
-With `delivery_mode: durable_queue` on `stslogsagent`, delivery waits for local
-durable enqueue instead of remote storage completion. This mode requires fixed
-native OTLP (`discovery_enabled: false`, `fixed_mode: native`), the existing
-route connector, and a native exporterhelper persistent queue. Capability
-selection and Promtail delivery remain synchronous.
-
-The native queue uses a separate enabled `file_storage` extension with
-`fsync: true`, `recreate: false`, an absolute directory distinct from checkpoint
-storage, bounded queue size/consumer count, `block_on_overflow: false`, and
-`wait_for_result: false`. Persistent queues cannot wait for remote results.
-Queue batching and asynchronous pipeline processors remain disabled.
-The native exporter has bounded attempt timeouts and unlimited elapsed retries
-(`max_elapsed_time: 0s`). Filelog also retries admission failures without an
-elapsed-time limit and stores checkpoints with fsync enabled.
-
-`acknowledged`, completed records and the delivery drain report mean durable
-local admission in this mode. They do not mean the platform has completed its
-hot/cold writes, or that the exporter queue is empty. Exporterhelper retains the
-payload until a successful platform intake response. The platform archives logs
-asynchronously; a cold-storage failure does not trigger replay from the agent.
-
-Use persistent node disk for delivery, checkpoints and controller state. A
-restart with retained disk replays accepted requests and retries unadmitted file
-records; duplicates are allowed. Permanent disk loss, invalid/oversized records
-and permanent downstream rejections are outside this durability guarantee.
-The [process qualification harness](../../test/ingestion/README.md) exercises
-outage, queue saturation, SIGKILL and replay across restart.

@@ -69,20 +69,3 @@ resets observations without clearing shutdown or changing the selected route.
 Go modes are named `PromtailMode` and `OTELNativeMode`. State, structured mode
 fields and telemetry use `promtail` and `native`. Configuration uses
 `promtail_pipeline` and `native_pipeline`; fixture IDs are `promtail`/`otel_native`.
-
-Set `delivery_mode: durable_queue` only with `discovery_enabled: false` and
-`fixed_mode: native` to retain native OTLP delivery in a persistent exporterhelper
-queue. The controller validates separate fsynced delivery/checkpoint storage,
-unlimited native/Filelog retry elapsed time, bounded attempts and nonblocking
-queue admission. This mode acknowledges durable local enqueue; delivery
-accounting and drain completion do not establish remote hot/cold completion or an
-empty queue. The synchronous defaults remain unchanged.
-
-The Collector's effective snapshot omits an enabled optional queue's flag and
-loses the private queue sizer representation. Validation combines the effective
-queue with the unexpanded authored sizer, accepting its known request default or
-literal `requests`; dynamic sizer overrides are unsupported. Other queue/storage
-bounds are checked against the effective configuration.
-
-See [durable delivery semantics](../../common/logsagent/README.md#opt-in-native-durable-queue)
-and the [restart qualification](../../test/ingestion/README.md).

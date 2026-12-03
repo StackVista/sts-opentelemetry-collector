@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local OTLP/S3 faults and native persistent-queue replay; no container runtime."""
+"""Local hot and cold OTLP ingestion checks; no container runtime."""
 
 import argparse
 import contextlib
@@ -110,13 +110,11 @@ def fixture_server():
 
 
 @contextlib.contextmanager
-def collector(binary, config, directory, name, feature_gate=False):
+def collector(binary, config, directory, name):
     path = directory / (name + ".yaml")
     path.write_text(config)
     log = (directory / (name + ".log")).open("wb")
     command = [binary, "--config", str(path)]
-    if feature_gate:
-        command.append("--feature-gates=stanza.synchronousLogEmitter")
     environment = dict(os.environ, AWS_ACCESS_KEY_ID="fixture", AWS_SECRET_ACCESS_KEY="fixture",
                        AWS_EC2_METADATA_DISABLED="true")
     process = subprocess.Popen(command, stdout=log, stderr=log, env=environment)
@@ -367,156 +365,20 @@ def platform_cases(args, directory):
             for case in cases]
 
 
-def durable_config(directory, fixture_port, health_port):
-    return f"""
-extensions:
-  file_storage/logs:
-    directory: {directory}/checkpoints
-    create_directory: true
-    directory_permissions: "0700"
-    fsync: true
-    recreate: false
-  file_storage/delivery:
-    directory: {directory}/delivery
-    create_directory: true
-    directory_permissions: "0700"
-    fsync: true
-    recreate: false
-  stslogsagent/logs:
-    discovery_enabled: false
-    fixed_mode: native
-    delivery_mode: durable_queue
-    state_directory: {directory}/controller
-    health_endpoint: 127.0.0.1:{health_port}
-receivers:
-  filelog/pods:
-    include: [{directory}/input.log]
-    start_at: beginning
-    poll_interval: 50ms
-    preserve_trailing_whitespaces: true
-    storage: file_storage/logs
-    max_concurrent_files: 1
-    retry_on_failure:
-      enabled: true
-      initial_interval: 100ms
-      max_interval: 200ms
-      max_elapsed_time: 0s
-connectors:
-  stslogsroute/logs:
-    controller_extension: stslogsagent/logs
-    promtail_pipeline: logs/promtail
-    native_pipeline: logs/native
-    max_concurrent_calls: 3
-    max_record_bytes: 262144
-    max_request_bytes: 1048576
-    export_lifetime: 55s
-exporters:
-  stsk8slogs/promtail:
-    endpoint: http://127.0.0.1:{fixture_port}/stsAgent/logs/k8s
-    cluster_name: fixture
-    api_key: fixture
-    timeout: 1s
-    retry_on_failure:
-      enabled: true
-      initial_interval: 100ms
-      max_interval: 200ms
-      max_elapsed_time: 1s
-    sending_queue:
-      enabled: false
-  otlp_http/native:
-    endpoint: http://127.0.0.1:{fixture_port}
-    timeout: 1s
-    compression: none
-    retry_on_failure:
-      enabled: true
-      initial_interval: 100ms
-      max_interval: 200ms
-      max_elapsed_time: 0s
-    sending_queue:
-      enabled: true
-      storage: file_storage/delivery
-      queue_size: 2
-      num_consumers: 1
-      block_on_overflow: false
-      wait_for_result: false
-service:
-  extensions: [file_storage/logs, file_storage/delivery, stslogsagent/logs]
-  telemetry:
-    logs:
-      level: debug
-    metrics:
-      level: none
-  pipelines:
-    logs/input:
-      receivers: [filelog/pods]
-      exporters: [stslogsroute/logs]
-    logs/promtail:
-      receivers: [stslogsroute/logs]
-      exporters: [stsk8slogs/promtail]
-    logs/native:
-      receivers: [stslogsroute/logs]
-      exporters: [otlp_http/native]
-"""
-
-
-def durable_case(args, directory):
-    with fixture_server() as (fixture, fixture_port):
-        fixture.hot_status = 503
-        health_port = free_port()
-        config = durable_config(directory, fixture_port, health_port)
-        input_path = directory / "input.log"
-        markers = [f"durable-fixture-{i}-{time.time_ns()}" for i in range(6)]
-        input_path.write_text("")
-        binary = getattr(args, "agent_collector", "") or args.collector
-        with collector(binary, config, directory, "durable-before", True) as process:
-            for marker in markers:
-                with input_path.open("a") as output:
-                    output.write(marker + "\n")
-                    output.flush()
-                    os.fsync(output.fileno())
-                time.sleep(0.2)
-            wait_until(lambda: len(fixture.attempts) > 2)
-            time.sleep(0.3)
-            logs = (directory / "durable-before.log").read_text()
-            assert "queue is full" in logs.lower(), "saturation was not exercised"
-            assert not fixture.accepted, "outage unexpectedly accepted by destination"
-            assert list((directory / "delivery").iterdir()), "no persistent delivery database"
-            process.kill()
-            process.wait()
-        # Prove that admitted records replay from the queue even without their source file.
-        queued_marker = markers[0].encode()
-        assert any(queued_marker in body for body in fixture.attempts)
-        saved_input = input_path.rename(directory / "input.held")
-        fixture.hot_status = 200
-        with collector(binary, config, directory, "durable-after", True):
-            wait_until(lambda: any(queued_marker in body for body in fixture.accepted), seconds=15)
-            saved_input.rename(input_path)
-            wait_until(lambda: all(any(marker.encode() in payload for payload in fixture.accepted)
-                                   for marker in markers), seconds=15)
-        assert (directory / "checkpoints").stat().st_mode & 0o077 == 0
-        assert (directory / "delivery").stat().st_mode & 0o077 == 0
-        return {"case": "durable_restart_queue_full", "records_recovered": len(markers),
-                "accepted_requests": len(fixture.accepted), "forced_kill": True}
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--collector", required=True)
-    parser.add_argument("--agent-collector", default="", help="separate shipped agent binary for durable replay")
     parser.add_argument("--grpc-client", default="", help="optional compiled cmd/otlpfixture client")
     parser.add_argument("--clickhouse", default="clickhouse", help="ClickHouse binary for reading Parquet locally")
     parser.add_argument("--clickhouse-native", default="")
     parser.add_argument("--clickhouse-http", default="")
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--platform-only", action="store_true")
     args = parser.parse_args()
     if bool(args.clickhouse_native) != bool(args.clickhouse_http):
         parser.error("--clickhouse-native and --clickhouse-http must be supplied together")
     directory = (args.output or Path(tempfile.mkdtemp(prefix="cold-ingest-qualification-"))).resolve()
     directory.mkdir(parents=True, exist_ok=True)
     results = platform_cases(args, directory)
-    if not args.platform_only:
-        results.append(durable_case(args, directory))
     (directory / "results.json").write_text(json.dumps(results, indent=2) + "\n")
     print(json.dumps({"artifacts": str(directory), "results": results}, indent=2))
 

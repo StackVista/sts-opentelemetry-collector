@@ -13,7 +13,6 @@ import (
 type Config struct {
 	DiscoveryEnabled       bool                `mapstructure:"discovery_enabled"`
 	FixedMode              logsagent.Mode      `mapstructure:"fixed_mode"`
-	DeliveryMode           string              `mapstructure:"delivery_mode"`
 	ReceiverURL            string              `mapstructure:"receiver_url"`
 	APIKey                 configopaque.String `mapstructure:"api_key"`
 	ProxyURL               configopaque.String `mapstructure:"proxy_url"`
@@ -28,15 +27,6 @@ type TLSConfig struct {
 }
 
 func (c *Config) Validate() error {
-	switch c.DeliveryMode {
-	case "", "synchronous":
-	case "durable_queue":
-		if c.DiscoveryEnabled || c.FixedMode != logsagent.OTELNativeMode {
-			return errors.New("durable_queue requires discovery_enabled false and fixed_mode native")
-		}
-	default:
-		return errors.New("delivery_mode must be synchronous or durable_queue")
-	}
 	if _, _, err := net.SplitHostPort(c.HealthEndpoint); err != nil {
 		return errors.New("health_endpoint must be host:port")
 	}
