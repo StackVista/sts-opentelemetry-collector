@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackvista/sts-opentelemetry-collector/exporter/clickhousestsexporter/logfields"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
@@ -56,14 +57,14 @@ func TestLogRowsFromPData_MapsAllFields(t *testing.T) {
 	require.Equal(t, "test-service", row.resource.serviceName)
 	require.Equal(t, "io.opentelemetry.contrib.clickhouse", row.scopeName)
 	require.Equal(t, "1.0.0", row.scopeVersion)
-	require.Equal(t, map[string]string{"lib": "clickhouse"}, row.scopeAttributes.strings)
+	require.Equal(t, map[string]string{"lib": "clickhouse"}, row.scopeAttributes.Strings)
 	require.Equal(t, string([]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}), row.traceID)
 	require.Equal(t, string([]byte{1, 2, 3, 4, 5, 6, 7, 8}), row.spanID)
 	require.Equal(t, uint8(1), row.traceFlags)
 	require.Equal(t, "ERROR", row.severityText)
 	require.Equal(t, uint8(plog.SeverityNumberError), row.severityNumber)
 	require.Equal(t, "something failed", row.body)
-	require.Equal(t, map[string]string{"key": "v"}, row.logAttributes.strings)
+	require.Equal(t, map[string]string{"key": "v"}, row.logAttributes.Strings)
 	require.Equal(t, []string{"k8s.cluster.name:cluster", "k8s.scope:cluster/ns"}, row.resource.authScope)
 }
 
@@ -135,19 +136,19 @@ func TestLogRowsFromPData_DeduplicatesResourcesPerBatch(t *testing.T) {
 }
 
 func TestSeverityNumberIsClamped(t *testing.T) {
-	n, clamped := severityNumber(plog.SeverityNumberFatal4)
+	n, clamped := logfields.SeverityNumber(plog.SeverityNumberFatal4)
 	require.Equal(t, uint8(plog.SeverityNumberFatal4), n)
 	require.False(t, clamped)
 
-	n, clamped = severityNumber(plog.SeverityNumber(-1))
+	n, clamped = logfields.SeverityNumber(plog.SeverityNumber(-1))
 	require.Equal(t, uint8(0), n)
 	require.True(t, clamped)
 
-	n, clamped = severityNumber(plog.SeverityNumberFatal4 + 1)
+	n, clamped = logfields.SeverityNumber(plog.SeverityNumberFatal4 + 1)
 	require.Equal(t, uint8(0), n, "above Fatal4 but still within uint8 range must still clamp")
 	require.True(t, clamped)
 
-	n, clamped = severityNumber(plog.SeverityNumber(1000))
+	n, clamped = logfields.SeverityNumber(plog.SeverityNumber(1000))
 	require.Equal(t, uint8(0), n)
 	require.True(t, clamped)
 }
