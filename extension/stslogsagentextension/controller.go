@@ -24,10 +24,10 @@ import (
 )
 
 var (
-	_ logsagent.Controller                        = (*controller)(nil)
-	_ extensioncapabilities.PipelineWatcher       = (*controller)(nil)
-	_ extensioncapabilities.ConfigSnapshotWatcher = (*controller)(nil)
-	_ componentstatus.Watcher                     = (*controller)(nil)
+	_ logsagent.Controller                         = (*controller)(nil)
+	_ extensioncapabilities.PipelineWatcher        = (*controller)(nil)
+	_ extensioncapabilities.ConfigSnapshotWatcher  = (*controller)(nil)
+	_ extensioncapabilities.ComponentStatusWatcher = (*controller)(nil)
 )
 
 const (
@@ -359,7 +359,7 @@ func (c *controller) restartFailed(stage string) {
 	c.set.Logger.Error("Logs capability restart request failed", zap.String("stage", stage))
 }
 
-func (c *controller) ComponentStatusChanged(source *componentstatus.InstanceID, event *componentstatus.Event) {
+func (c *controller) Changed(source *componentstatus.InstanceID, event *componentstatus.Event) {
 	if source.Kind() != component.KindExporter {
 		return
 	}
