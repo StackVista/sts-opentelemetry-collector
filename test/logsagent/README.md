@@ -38,7 +38,7 @@ does not promise a full retry budget for every buffered fragment during drain.
 | Both routes: success, transient recovery, outage, HTTP 401/403/404/413 | Decoded bodies/identity/timestamps, attempts, fixed destination, terminal result and exit |
 | Native partial success; promtail invalid sibling | No whole-request retry after partial success, rejection reporting, valid sibling delivery |
 | SIGTERM during retries, both routes, recovery/outage | Real signal, unready/live during drain, accepted bodies, bounded exit, finalized exporter shutdown |
-| Both capability transitions during retries, recovery/outage | Old route through shutdown, persisted intent/message, replacement discovery, retained offsets with no old-record replay |
+| Both capability transitions during retries, recovery/outage | Old route through shutdown, persisted intent/message, replacement discovery, replay of the uncheckpointed batch on the new route |
 | Four files with transient failures | All 40 records delivered once after recovery |
 | Fresh checkpoint directory | Exactly one replay of each available record |
 | Feature fallback and authentication | Startup fallback/rejection; runtime readiness recovers with route fixed |

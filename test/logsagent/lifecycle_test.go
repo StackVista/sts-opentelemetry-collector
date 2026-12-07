@@ -158,7 +158,8 @@ func TestInjectedCapabilityRestartDuringRetries(t *testing.T) {
 			}
 			t.Run(transport+"/"+name, func(t *testing.T) {
 				oldMode := strings.TrimSuffix(transport, "_grpc")
-				f, _ := newFaultFixture(t, oldMode)
+				f, control := newFaultFixture(t, oldMode)
+				control.hold("filelog_cancel")
 				f.useTransport(transport)
 				newMode := otherMode(oldMode)
 				f.backend.setPlan(oldMode, responsePlan{status: 503})
@@ -168,10 +169,12 @@ func TestInjectedCapabilityRestartDuringRetries(t *testing.T) {
 				eventually(t, 5*time.Second, "old-mode retry", func() bool { return f.backend.attempts(oldMode) >= 2 })
 				f.backend.setFeature(newMode, 200, "")
 				assertDraining(t, p)
+				control.wait("filelog_cancelled", 1)
 				if recovery {
 					f.backend.setPlan(oldMode, responsePlan{status: 200})
 				}
 				p.wait(8*time.Second, true)
+				control.release("filelog_cancel")
 				assertOrdinaryDrain(t, p, recovery)
 				f.backend.assertOnly(oldMode)
 				if recovery {
@@ -193,23 +196,19 @@ func TestInjectedCapabilityRestartDuringRetries(t *testing.T) {
 				}
 				p2 := f.start(nil, true)
 				p2.ready()
-				after := f.appendRecords(0, 2, 2)
-				f.backend.waitBodies(newMode, after, true)
+				// Filelog retains the previous offset when shutdown interrupts an emit.
+				expected := append(before, f.appendRecords(0, 2, 2)...)
+				f.backend.waitBodies(newMode, expected, true)
 				p2.signal()
 				p2.wait(5*time.Second, true)
 				p2.assertDrain("completed")
-				f.backend.assertRecords(newMode, after, false)
+				f.backend.assertRecords(newMode, expected, false)
 				if !p2.event("Logs capability restart intent observed", map[string]any{"selected_requested_mode": true}) {
 					t.Fatal("replacement did not observe matching intent")
 				}
 				next := readControllerState(t, f)
 				if next["pending_intent"] != false || next["last_attempt_at"] != state["last_attempt_at"] {
 					t.Fatal("replacement failed to clear intent while retaining cooldown")
-				}
-				for _, body := range before {
-					if f.backend.bodies(newMode, false)[body] != 0 {
-						t.Fatal("replacement replayed a checkpointed record")
-					}
 				}
 			})
 		}
