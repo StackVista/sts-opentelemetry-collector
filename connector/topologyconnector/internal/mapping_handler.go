@@ -194,12 +194,12 @@ func (v *MappingContext[T]) ExecuteMapping(
 ) {
 	switch action {
 	case ActionCreate:
-		// Perform pre-mapping deduplication for CREATE
-		send := v.BaseCtx.Deduplicator.ShouldSend(
-			v.Mapping.GetIdentifier(), v.BaseCtx.Signal, evalCtx,
+		identifier, errs := v.elementIdentifier(evalCtx)
+		// Let normal mapping evaluation report invalid identifiers without caching them.
+		if len(errs) == 0 && !v.BaseCtx.Deduplicator.ShouldSend(
+			v.Mapping.GetIdentifier(), v.BaseCtx.Signal, identifier, evalCtx,
 			time.Duration(v.Mapping.GetExpireAfterMs())*time.Millisecond,
-		)
-		if !send {
+		) {
 			return
 		}
 
@@ -223,38 +223,57 @@ func (v *MappingContext[T]) ExecuteMapping(
 	}
 }
 
+// Resolve only identity variables: deletion records may omit fields used by other outputs.
+func (v *MappingContext[T]) elementIdentifier(evalCtx *ExpressionEvalContext) (string, []error) {
+	var expressions []settingsproto.OtelStringExpression
+	var variables *[]settingsproto.OtelVariableMapping
+	switch mapping := any(v.Mapping).(type) {
+	case settingsproto.OtelComponentMapping:
+		expressions = []settingsproto.OtelStringExpression{mapping.Output.Identifier}
+		variables = mapping.Vars
+	case settingsproto.OtelRelationMapping:
+		expressions = []settingsproto.OtelStringExpression{mapping.Output.SourceId, mapping.Output.TargetId}
+		variables = mapping.Vars
+	default:
+		return "", []error{fmt.Errorf("unsupported mapping type %T", v.Mapping)}
+	}
+	neededVars := CollectVarReferences(v.BaseCtx.Evaluator, expressions...)
+	filteredVars := FilterVarsByName(variables, neededVars)
+	evaluatedVars, errs := EvalVariables(v.BaseCtx.Evaluator, evalCtx, &filteredVars)
+	if len(errs) > 0 {
+		return "", errs
+	}
+	evalCtxWithVars := evalCtx.CloneWithVariables(evaluatedVars)
+	ids := make([]string, len(expressions))
+	for i, expression := range expressions {
+		id, err := v.BaseCtx.Evaluator.EvalStringExpression(expression, evalCtxWithVars)
+		if err != nil {
+			errs = append(errs, err)
+		}
+		ids[i] = id
+	}
+	if len(errs) > 0 {
+		return "", errs
+	}
+	if len(ids) == 2 {
+		return ids[0] + "-" + ids[1], nil
+	}
+	return ids[0], nil
+}
+
 func (v *MappingContext[T]) handleComponentDelete(
 	ctx context.Context,
 	evalCtx *ExpressionEvalContext,
 	mapping settingsproto.OtelComponentMapping,
 ) {
 	collectionTimestamp := v.effectiveCollectionTimestamp(evalCtx)
-	// Only evaluate variables referenced by the identifier — a delete-shaped input may
-	// be missing fields used by other variables, and forcing those to evaluate would
-	// fail the entire DELETE. nil neededVars falls back to evaluating all variables.
-	neededVars := CollectVarReferences(v.BaseCtx.Evaluator, mapping.Output.Identifier)
-	filteredVars := FilterVarsByName(mapping.Vars, neededVars)
-	evaluatedVars, errs := EvalVariables(v.BaseCtx.Evaluator, evalCtx, &filteredVars)
-	if errs != nil {
-		*v.BaseCtx.Results = append(
-			*v.BaseCtx.Results,
-			*ErrorsToMessageWithKey(&errs, mapping, collectionTimestamp),
-		)
+	externalID, errs := v.elementIdentifier(evalCtx)
+	if len(errs) > 0 {
+		*v.BaseCtx.Results = append(*v.BaseCtx.Results, *ErrorsToMessageWithKey(&errs, mapping, collectionTimestamp))
 		v.BaseCtx.MetricsRecorder.IncMappingErrors(ctx, 1, settingsproto.SettingTypeOtelComponentMapping, v.BaseCtx.Signal)
 		return
 	}
-	evalCtxWithVars := evalCtx.CloneWithVariables(evaluatedVars)
-
-	externalID, err := v.BaseCtx.Evaluator.EvalStringExpression(mapping.Output.Identifier, evalCtxWithVars)
-	if err != nil {
-		errs := []error{err}
-		*v.BaseCtx.Results = append(
-			*v.BaseCtx.Results,
-			*ErrorsToMessageWithKey(&errs, mapping, collectionTimestamp),
-		)
-		v.BaseCtx.MetricsRecorder.IncMappingErrors(ctx, 1, settingsproto.SettingTypeOtelComponentMapping, v.BaseCtx.Signal)
-		return
-	}
+	v.BaseCtx.Deduplicator.Invalidate(mapping.GetIdentifier(), externalID)
 
 	*v.BaseCtx.Results = append(
 		*v.BaseCtx.Results,
@@ -269,39 +288,14 @@ func (v *MappingContext[T]) handleRelationDelete(
 	mapping settingsproto.OtelRelationMapping,
 ) {
 	collectionTimestamp := v.effectiveCollectionTimestamp(evalCtx)
-	// Only evaluate variables referenced by sourceId/targetId — see handleComponentDelete for rationale.
-	neededVars := CollectVarReferences(v.BaseCtx.Evaluator, mapping.Output.SourceId, mapping.Output.TargetId)
-	filteredVars := FilterVarsByName(mapping.Vars, neededVars)
-	evaluatedVars, errs := EvalVariables(v.BaseCtx.Evaluator, evalCtx, &filteredVars)
-	if errs != nil {
-		*v.BaseCtx.Results = append(
-			*v.BaseCtx.Results,
-			*ErrorsToMessageWithKey(&errs, mapping, collectionTimestamp),
-		)
+	externalID, errs := v.elementIdentifier(evalCtx)
+	if len(errs) > 0 {
+		*v.BaseCtx.Results = append(*v.BaseCtx.Results, *ErrorsToMessageWithKey(&errs, mapping, collectionTimestamp))
 		v.BaseCtx.MetricsRecorder.IncMappingErrors(ctx, 1, settingsproto.SettingTypeOtelRelationMapping, v.BaseCtx.Signal)
 		return
 	}
-	evalCtxWithVars := evalCtx.CloneWithVariables(evaluatedVars)
+	v.BaseCtx.Deduplicator.Invalidate(mapping.GetIdentifier(), externalID)
 
-	sourceID, sourceErr := v.BaseCtx.Evaluator.EvalStringExpression(mapping.Output.SourceId, evalCtxWithVars)
-	targetID, targetErr := v.BaseCtx.Evaluator.EvalStringExpression(mapping.Output.TargetId, evalCtxWithVars)
-	if sourceErr != nil || targetErr != nil {
-		evalErrs := make([]error, 0, 2)
-		if sourceErr != nil {
-			evalErrs = append(evalErrs, sourceErr)
-		}
-		if targetErr != nil {
-			evalErrs = append(evalErrs, targetErr)
-		}
-		*v.BaseCtx.Results = append(
-			*v.BaseCtx.Results,
-			*ErrorsToMessageWithKey(&evalErrs, mapping, collectionTimestamp),
-		)
-		v.BaseCtx.MetricsRecorder.IncMappingErrors(ctx, 1, settingsproto.SettingTypeOtelRelationMapping, v.BaseCtx.Signal)
-		return
-	}
-
-	externalID := sourceID + "-" + targetID
 	*v.BaseCtx.Results = append(
 		*v.BaseCtx.Results,
 		*RelationDeleteToMessageWithKey(externalID, mapping, collectionTimestamp),

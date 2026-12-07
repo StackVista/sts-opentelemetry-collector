@@ -288,8 +288,8 @@ func TestSnapshotManager_UpdatesReferencesInSnapshotOrder(t *testing.T) {
 				Resource: internal.NewResource(map[string]any{"service.name": "checkout", "peer.service": "payment"}),
 			}
 			for _, id := range []string{component.Identifier, relation.Identifier} {
-				assert.True(t, dedup.ShouldSend(id, signal, evalCtx, time.Minute))
-				assert.False(t, dedup.ShouldSend(id, signal, evalCtx, time.Minute), "duplicate output for %s", id)
+				assert.True(t, dedup.ShouldSend(id, signal, "element", evalCtx, time.Minute))
+				assert.False(t, dedup.ShouldSend(id, signal, "element", evalCtx, time.Minute), "duplicate output for %s", id)
 			}
 		})
 	}

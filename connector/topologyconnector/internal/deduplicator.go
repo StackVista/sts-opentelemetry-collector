@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/cespare/xxhash/v2"
@@ -29,9 +30,11 @@ type Deduplicator interface {
 	ShouldSend(
 		mappingIdentifier string,
 		signal settingsproto.OtelInputSignal,
+		elementIdentifier string,
 		evalCtx *ExpressionEvalContext,
 		ttl time.Duration,
 	) bool
+	Invalidate(mappingIdentifier, elementIdentifier string)
 }
 
 type NoopDeduplicator struct{}
@@ -43,11 +46,14 @@ func NewNoopDeduplicator() *NoopDeduplicator {
 func (n *NoopDeduplicator) ShouldSend(
 	_ string,
 	_ settingsproto.OtelInputSignal,
+	_ string,
 	_ *ExpressionEvalContext,
 	_ time.Duration,
 ) bool {
 	return true
 }
+
+func (n *NoopDeduplicator) Invalidate(_, _ string) {}
 
 type TopologyDeduplicator struct {
 	logger *zap.Logger
@@ -59,11 +65,18 @@ type TopologyDeduplicator struct {
 	expressionRefReader ExpressionRefReader
 	hasher              DedupHasher
 
-	cache *metrics.MeteredCache[string, dedupEntry]
+	mu    sync.Mutex
+	cache *metrics.MeteredCache[dedupKey, dedupEntry]
+}
+
+type dedupKey struct {
+	mappingIdentifier string
+	elementIdentifier string
 }
 
 type dedupEntry struct {
-	lastSent time.Time
+	contentHash string
+	lastSent    time.Time
 }
 
 type DeduplicationConfig struct {
@@ -78,7 +91,7 @@ func NewTopologyDeduplicator(
 	dedupCfg DeduplicationConfig,
 	expressionRefReader ExpressionRefReader,
 ) *TopologyDeduplicator {
-	cache := metrics.NewCache[string, dedupEntry](ctx, dedupCfg.CacheConfig, nil)
+	cache := metrics.NewCache[dedupKey, dedupEntry](ctx, dedupCfg.CacheConfig, nil)
 
 	// same as validation done for DeduplicationSettings.RefreshFraction in config.go
 	normalisedRefreshFraction := dedupCfg.RefreshFraction
@@ -100,57 +113,13 @@ func NewTopologyDeduplicator(
 	}
 }
 
-// ShouldSend determines whether the current mapping invocation should emit output
-// downstream, based on TTL-aware deduplication.
-//
-// The decision is made by computing a deterministic projection hash over the subset
-// of signal data that can influence the mapping output (as described by
-// ExpressionRefSummary). This projection hash serves as both the deduplication key
-// and the content identifier.
-//
-// Note: An ExpressionRefSummary can be in one of three states:
-//   - nil: No deduplication is performed for this mapping.
-//   - populated: A valid ExpressionRefSummary with expression references for datapoint, span, metric, scope and
-//     resource fields/attributes. The specific data referenced by the expressions will be projected into the hash.
-//
-// Semantics:
-//
-//   - A "series" is defined by the projection hash. Any change in the projected
-//     inputs results in a different hash and is treated as a new series.
-//
-//   - If no entry exists for the computed key, the mapping is considered new and
-//     the result must be sent.
-//
-//   - If an entry exists and the projected inputs have not changed, the result is
-//     only sent if enough time has passed to satisfy the refresh policy.
-//
-// TTL handling:
-//
-//   - mappingTTL controls how often a mapping must be refreshed to prevent the
-//     corresponding topology entities from expiring downstream.
-//
-//   - The refresh interval is derived as:
-//     refreshInterval = mappingTTL * refreshFraction
-//
-//   - If the time since the last successful send for this key is greater than or
-//     equal to the refresh interval, the result is sent again even if the content
-//     is unchanged.
-//
-// Cache behavior:
-//
-//   - The underlying cache TTL (configured via MeteredCacheSettings.TTL) controls
-//     how long deduplication state is retained in memory and is independent of
-//     mappingTTL.
-//
-//   - The cache TTL should be configured to be greater than or equal to the maximum
-//     mappingTTL to avoid premature eviction of active entries.
-//
-//   - Cache eviction only affects memory usage; it does not change the semantic
-//     correctness of deduplication. Evicted entries will be treated as new on the
-//     next invocation.
+// ShouldSend suppresses repeats of the latest projected content for a mapped element.
+// Each content change is sent, even if that content was previously observed.
+// mappingTTL controls refreshes; cache eviction only causes an extra send.
 func (d *TopologyDeduplicator) ShouldSend(
 	mappingIdentifier string,
 	signal settingsproto.OtelInputSignal,
+	elementIdentifier string,
 	evalCtx *ExpressionEvalContext,
 	mappingTTL time.Duration,
 ) bool {
@@ -177,35 +146,28 @@ func (d *TopologyDeduplicator) ShouldSend(
 		)
 	}
 
-	// Generate deterministic key from the projection of signal inputs.
-	// This serves as both the cache key and content identifier.
-	// Any change in the projection results in a different key, naturally
-	// creating a new cache entry for what is effectively a different series.
-	key := d.hasher.ProjectionHash(mappingIdentifier, signal, evalCtx, expressionRef)
+	contentHash := d.hasher.ProjectionHash(mappingIdentifier, signal, evalCtx, expressionRef)
+	key := dedupKey{mappingIdentifier: mappingIdentifier, elementIdentifier: elementIdentifier}
 
-	d.logger.Debug(
-		"Deduplication key", zap.String("mappingIdentifier", mappingIdentifier), zap.String("key", key),
-	)
-
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	e, ok := d.cache.Get(key)
-	if !ok {
-		// New series (or content changed creating new key) -> send and record
-		d.cache.Add(key, dedupEntry{lastSent: now})
+	if !ok || e.contentHash != contentHash || now.Sub(e.lastSent) >= refreshInterval {
+		d.cache.Add(key, dedupEntry{contentHash: contentHash, lastSent: now})
 		return true
 	}
-
-	// Existing series with same content -> only refresh according to time policy
-	if now.Sub(e.lastSent) >= refreshInterval {
-		d.cache.Add(key, dedupEntry{lastSent: now})
-		return true
-	}
-
-	// Skip sending - content unchanged and not time to refresh
 	return false
 }
 
+// Invalidate allows an identical state to recreate a deleted element immediately.
+func (d *TopologyDeduplicator) Invalidate(mappingIdentifier, elementIdentifier string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.cache.Remove(dedupKey{mappingIdentifier: mappingIdentifier, elementIdentifier: elementIdentifier})
+}
+
 type DedupHasher interface {
-	// ProjectionHash generates a stable identifier based on structure, not content
+	// ProjectionHash hashes the inputs referenced by a mapping.
 	ProjectionHash(
 		mappingIdentifier string,
 		signal settingsproto.OtelInputSignal,
