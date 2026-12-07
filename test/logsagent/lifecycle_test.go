@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -197,7 +198,7 @@ func TestInjectedCapabilityRestartDuringRetries(t *testing.T) {
 				p2 := f.start(nil, true)
 				p2.ready()
 				// Filelog retains the previous offset when shutdown interrupts an emit.
-				expected := append(before, f.appendRecords(0, 2, 2)...)
+				expected := slices.Concat(before, f.appendRecords(0, 2, 2))
 				f.backend.waitBodies(newMode, expected, true)
 				p2.signal()
 				p2.wait(5*time.Second, true)
