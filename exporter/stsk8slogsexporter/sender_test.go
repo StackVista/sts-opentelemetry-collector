@@ -36,7 +36,7 @@ const (
 	permanent     = "permanent"
 	exhausted     = "exhausted"
 	throttled     = "retry_after"
-	beyondBudget  = "retry_after_beyond_budget"
+	throttledCap  = "retry_after_capped"
 	lostResponse  = "lost_response"
 )
 
@@ -302,7 +302,7 @@ func TestRetryAfter(t *testing.T) {
 }
 
 func TestExporterHelperOwnsRetries(t *testing.T) {
-	for _, scenario := range []string{recovery, permanent, exhausted, throttled, beyondBudget, lostResponse} {
+	for _, scenario := range []string{recovery, permanent, exhausted, throttled, throttledCap, lostResponse} {
 		t.Run(scenario, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				var calls, stored int
@@ -329,7 +329,7 @@ func TestExporterHelperOwnsRetries(t *testing.T) {
 					switch scenario {
 					case throttled:
 						header.Set("Retry-After", "2")
-					case beyondBudget:
+					case throttledCap:
 						header.Set("Retry-After", "999999999999999999999")
 					}
 					return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(""))}, nil
@@ -342,6 +342,9 @@ func TestExporterHelperOwnsRetries(t *testing.T) {
 				retry := configretry.NewDefaultBackOffConfig()
 				retry.InitialInterval, retry.MaxInterval, retry.MaxElapsedTime = time.Second, time.Second, 3*time.Second
 				retry.RandomizationFactor = 0
+				if scenario == throttled || scenario == throttledCap {
+					retry.MaxInterval = 2 * time.Second
+				}
 				helper, err := exporterhelper.NewLogs(context.Background(),
 					exportertest.NewNopSettings(component.MustNewType("stsk8slogs")), &struct{}{},
 					func(ctx context.Context, logs plog.Logs) error { return s.send(ctx, e.encode(logs).payload) },
@@ -364,15 +367,19 @@ func TestExporterHelperOwnsRetries(t *testing.T) {
 					if err != nil || calls != 2 {
 						t.Fatalf("recovery failed: calls=%d error=%v", calls, err)
 					}
-					if scenario == throttled && attempts[1].Sub(attempts[0]) < 2*time.Second {
-						t.Fatal("retried earlier than Retry-After")
+					if scenario == throttled && attempts[1].Sub(attempts[0]) != 2*time.Second {
+						t.Fatal("did not retry at Retry-After")
 					}
 					if scenario == lostResponse && stored != 2 {
 						t.Fatal("lost-response duplicate was not exercised")
 					}
-				case permanent, beyondBudget:
+				case permanent:
 					if err == nil || calls != 1 {
 						t.Fatalf("unexpected retry: calls=%d error=%v", calls, err)
+					}
+				case throttledCap:
+					if err == nil || calls != 2 || attempts[1].Sub(attempts[0]) != retry.MaxInterval {
+						t.Fatalf("Retry-After did not respect retry limits: calls=%d error=%v", calls, err)
 					}
 				case exhausted:
 					if err == nil || calls != 4 || errors.Is(err, context.DeadlineExceeded) {

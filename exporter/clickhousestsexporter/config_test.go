@@ -14,7 +14,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configopaque"
+	"go.opentelemetry.io/collector/config/configoptional"
 	"go.opentelemetry.io/collector/config/configretry"
+	"go.opentelemetry.io/collector/config/configstorage"
 	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/confmap/confmaptest"
 	"go.opentelemetry.io/collector/exporter/exporterhelper"
@@ -42,7 +44,7 @@ func TestLoadConfig(t *testing.T) {
 	//nolint:forcetypeassert
 	defaultCfg.(*clickhousestsexporter.Config).Endpoint = defaultEndpoint
 
-	storageID := component.MustNewIDWithName("file_storage", "clickhouse")
+	storageID := configstorage.ID(component.MustNewIDWithName("file_storage", "clickhouse"))
 
 	tests := []struct {
 		id       component.ID
@@ -82,7 +84,7 @@ func TestLoadConfig(t *testing.T) {
 					queue := exporterhelper.NewDefaultQueueConfig()
 					queue.NumConsumers = 1
 					queue.QueueSize = 100
-					queue.StorageID = &storageID
+					queue.StorageID = configoptional.Some(storageID)
 					return queue
 				}(),
 				CreateResourcesTable: true,

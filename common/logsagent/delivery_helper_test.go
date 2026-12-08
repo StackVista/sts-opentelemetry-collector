@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stackvista/sts-opentelemetry-collector/common/logsagent"
@@ -144,48 +145,43 @@ func TestHelperRetryRecovery(t *testing.T) {
 	}
 }
 
-func TestQueueWaiterCompletionDoesNotMeanWorkerCompletion(t *testing.T) {
+func TestQueueWaiterStaysBlockedUntilWorkerCompletes(t *testing.T) {
 	for _, mode := range []logsagent.Mode{logsagent.PromtailMode, logsagent.OTELNativeMode} {
 		t.Run(string(mode), func(t *testing.T) {
-			entered := make(chan struct{})
-			release := make(chan struct{})
-			workerDone := make(chan struct{})
-			var releaseOnce sync.Once
-			defer releaseOnce.Do(func() { close(release) })
-			queue := exporterhelper.NewDefaultQueueConfig()
-			queue.QueueSize, queue.NumConsumers = 1, 1
-			queue.WaitForResult, queue.BlockOnOverflow = true, true
-			exp := helperExporter(t, func(context.Context, plog.Logs) error {
-				close(entered)
-				<-release
-				close(workerDone)
-				return nil
-			}, exporterhelper.WithQueue(configoptional.Some(queue)))
-			cfg := deliveryDefaults(t)
-			cfg.MaxConcurrentCalls = 1
-			cfg.ExportLifetime = 50 * time.Millisecond
-			ctrl := &controllerStub{mode: mode, bound: time.Millisecond}
-			c, reader := newDelivery(t, cfg, ctrl, exp)
-			result := make(chan error, 1)
-			go func() { result <- c.ConsumeLogs(context.Background(), logsData()) }()
-			select {
-			case <-entered:
-			case <-time.After(time.Second):
-				t.Fatal("worker did not start")
-			}
-			ctrl.drain(time.Now().Add(cfg.ExportLifetime))
-			require.ErrorIs(t, <-result, context.DeadlineExceeded)
-			require.Equal(t, logsagent.ExportSnapshot{Failed: 1, DeadlineExpired: 1}, ctrl.observer.Snapshot())
-			require.NoError(t, c.Shutdown(context.Background()))
-			select {
-			case <-workerDone:
-				t.Fatal("worker should still be active after delivery shutdown")
-			default:
-			}
-			require.EqualValues(t, 1, metricSum(t, reader, "stslogsagent.export_requests",
-				attribute.String("outcome", "deadline_expired"), attribute.Bool("draining", true)))
-			releaseOnce.Do(func() { close(release) })
-			<-workerDone
+			synctest.Test(t, func(t *testing.T) {
+				entered := make(chan struct{})
+				release := make(chan struct{})
+				releaseWorker := sync.OnceFunc(func() { close(release) })
+				defer releaseWorker()
+				queue := exporterhelper.NewDefaultQueueConfig()
+				queue.QueueSize, queue.NumConsumers = 1, 1
+				queue.WaitForResult, queue.BlockOnOverflow = true, true
+				exp := helperExporter(t, func(context.Context, plog.Logs) error {
+					close(entered)
+					<-release
+					return nil
+				}, exporterhelper.WithQueue(configoptional.Some(queue)))
+				cfg := deliveryDefaults(t)
+				cfg.MaxConcurrentCalls = 1
+				cfg.ExportLifetime = 50 * time.Millisecond
+				ctrl := &controllerStub{mode: mode, bound: time.Millisecond}
+				c, reader := newDelivery(t, cfg, ctrl, exp)
+				result := make(chan error, 1)
+				go func() { result <- c.ConsumeLogs(t.Context(), logsData()) }()
+				<-entered
+				ctrl.drain(time.Now().Add(cfg.ExportLifetime))
+
+				time.Sleep(cfg.ExportLifetime)
+				synctest.Wait()
+				require.Equal(t, logsagent.ExportSnapshot{Outstanding: 1}, ctrl.observer.Snapshot())
+
+				releaseWorker()
+				require.ErrorIs(t, <-result, context.DeadlineExceeded)
+				require.NoError(t, c.Shutdown(t.Context()))
+				require.Equal(t, logsagent.ExportSnapshot{Failed: 1, DeadlineExpired: 1}, ctrl.observer.Snapshot())
+				require.EqualValues(t, 1, metricSum(t, reader, "stslogsagent.export_requests",
+					attribute.String("outcome", "deadline_expired"), attribute.Bool("draining", true)))
+			})
 		})
 	}
 }

@@ -9,6 +9,10 @@ import (
 )
 
 func (c *Delivery) ConsumeLogs(ctx context.Context, data plog.Logs) error {
+	if FaultEnabled("filelog_cancel") {
+		stop := context.AfterFunc(ctx, func() { FaultMark("filelog_cancelled") })
+		defer stop()
+	}
 	if !FaultEnabled("admission") {
 		return c.consumeLogs(ctx, data)
 	}
