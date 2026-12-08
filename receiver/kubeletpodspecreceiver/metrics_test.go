@@ -283,7 +283,7 @@ func TestRunningCountIgnoresOwnerOrder(t *testing.T) {
 
 	var got []string
 	forEachPoint(podMetrics(pods, goldenNow, 15*time.Minute), func(name string, value float64, _ map[string]string) {
-		if name == "kubernetes.pods.running" || name == "kubernetes.containers.running" {
+		if name == metricPrefix+"pods.running" || name == metricPrefix+"containers.running" {
 			got = append(got, fmt.Sprintf("%s %v", name, value))
 		}
 	})
