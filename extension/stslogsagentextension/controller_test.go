@@ -272,7 +272,7 @@ func TestDrainDeadlineAndExporterCompletion(t *testing.T) {
 	c.set.Logger = zap.New(core)
 	exporter := componentstatus.NewInstanceID(component.MustNewIDWithName("stsk8slogs", "promtail"),
 		component.KindExporter)
-	c.ComponentStatusChanged(exporter, componentstatus.NewEvent(componentstatus.StatusStopping))
+	c.Changed(exporter, componentstatus.NewEvent(componentstatus.StatusStopping))
 	if err := c.Shutdown(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -372,14 +372,14 @@ func TestConcurrentStatusAndShutdown(t *testing.T) {
 		workers.Go(func() {
 			for range 100 {
 				observeAndRestart(c, observation(logsagent.OTELNativeMode))
-				c.ComponentStatusChanged(exporter, componentstatus.NewEvent(componentstatus.StatusOK))
+				c.Changed(exporter, componentstatus.NewEvent(componentstatus.StatusOK))
 				_ = c.DrainDeadline()
 			}
 		})
 	}
 	_ = c.NotReady()
 	workers.Wait()
-	c.ComponentStatusChanged(exporter, componentstatus.NewEvent(componentstatus.StatusStopped))
+	c.Changed(exporter, componentstatus.NewEvent(componentstatus.StatusStopped))
 }
 
 func TestPollingStartsAfterReadyAndJoinsOnShutdown(t *testing.T) {
@@ -440,7 +440,7 @@ func TestConcurrentShutdownFinalizesOnce(t *testing.T) {
 	c.set.Logger = zap.New(core)
 	exporter := componentstatus.NewInstanceID(component.MustNewIDWithName("stsk8slogs", "promtail"),
 		component.KindExporter)
-	c.ComponentStatusChanged(exporter, componentstatus.NewEvent(componentstatus.StatusStopped))
+	c.Changed(exporter, componentstatus.NewEvent(componentstatus.StatusStopped))
 	var workers sync.WaitGroup
 	for range 10 {
 		workers.Go(func() {
