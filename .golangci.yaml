@@ -62,6 +62,7 @@ linters:
       - exporter/stsk8stopologyexporter/internal/(topologycollectors|urn|hostname|dns|apiserver)/
       - exporter/stsk8seventsexporter/internal/(eventmapper|urn|hostname)/
       - receiver/stsksmreceiver/internal/(ksm|ddcompat)/
+      - receiver/kubeletpodspecreceiver/internal/ddcompat/
   settings:
     gomoddirectives:
       replace-local: true
@@ -83,3 +84,4 @@ formatters:
       - exporter/stsk8stopologyexporter/internal/(topologycollectors|urn|hostname|dns|apiserver)/
       - exporter/stsk8seventsexporter/internal/(eventmapper|urn|hostname)/
       - receiver/stsksmreceiver/internal/(ksm|ddcompat)/
+      - receiver/kubeletpodspecreceiver/internal/ddcompat/

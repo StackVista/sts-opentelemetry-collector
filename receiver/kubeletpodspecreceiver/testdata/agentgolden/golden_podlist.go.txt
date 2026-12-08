@@ -1,0 +1,23 @@
+//go:build kubelet
+
+// Copied into stackstate-agent pkg/util/kubernetes/kubelet by generate.sh.
+package kubelet
+
+import (
+	"time"
+
+	jsoniter "github.com/json-iterator/go"
+)
+
+// GoldenPodList decodes a /pods body as the agent does, with its expiry filter
+// evaluated at now.
+func GoldenPodList(data []byte, now time.Time, expiration time.Duration) (*PodList, error) {
+	pu := &podUnmarshaller{podExpirationDuration: expiration, timeNowFunction: func() time.Time { return now }}
+	jsoniter.RegisterTypeDecoderFunc("kubelet.PodList", pu.filteringDecoder)
+	pu.jsonConfig = jsonConfig.Froze()
+	var pods PodList
+	if err := pu.unmarshal(data, &pods); err != nil {
+		return nil, err
+	}
+	return &pods, nil
+}
