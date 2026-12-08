@@ -1,0 +1,143 @@
+//go:build kubelet && test
+
+// Copied into stackstate-agent pkg/collector/corechecks/containers/kubelet/provider/pod
+// by generate.sh. It feeds GOLDEN_FIXTURE to workloadmeta as the kubelet
+// collector does, tags it with the real workloadmeta tagger collector, runs
+// the pod provider at GOLDEN_NOW and records the gauges as the aggregator
+// keeps them: one value per name and sorted tag set, the last.
+package pod
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	"go.uber.org/fx"
+
+	"github.com/DataDog/datadog-agent/comp/core"
+	"github.com/DataDog/datadog-agent/comp/core/autodiscovery/common/types"
+	"github.com/DataDog/datadog-agent/comp/core/config"
+	"github.com/DataDog/datadog-agent/comp/core/hostname/hostnameimpl"
+	ipc "github.com/DataDog/datadog-agent/comp/core/ipc/def"
+	ipcmock "github.com/DataDog/datadog-agent/comp/core/ipc/mock"
+	"github.com/DataDog/datadog-agent/comp/core/tagger/collectors"
+	taggerfxmock "github.com/DataDog/datadog-agent/comp/core/tagger/fx-mock"
+	taggertypes "github.com/DataDog/datadog-agent/comp/core/tagger/types"
+	workloadfilterfxmock "github.com/DataDog/datadog-agent/comp/core/workloadfilter/fx-mock"
+	wmcatalog "github.com/DataDog/datadog-agent/comp/core/workloadmeta/collectors/catalog-core"
+	"github.com/DataDog/datadog-agent/comp/core/workloadmeta/collectors/util"
+	workloadmeta "github.com/DataDog/datadog-agent/comp/core/workloadmeta/def"
+	workloadmetafxmock "github.com/DataDog/datadog-agent/comp/core/workloadmeta/fx-mock"
+	workloadmetamock "github.com/DataDog/datadog-agent/comp/core/workloadmeta/mock"
+	"github.com/DataDog/datadog-agent/pkg/aggregator/mocksender"
+	checkid "github.com/DataDog/datadog-agent/pkg/collector/check/id"
+	"github.com/DataDog/datadog-agent/pkg/collector/corechecks/containers/kubelet/common"
+	"github.com/DataDog/datadog-agent/pkg/config/env"
+	configmock "github.com/DataDog/datadog-agent/pkg/config/mock"
+	"github.com/DataDog/datadog-agent/pkg/util/fxutil"
+	"github.com/DataDog/datadog-agent/pkg/util/kubernetes/kubelet"
+)
+
+type goldenSeries struct {
+	Metric string   `json:"metric"`
+	Tags   []string `json:"tags"`
+	Value  float64  `json:"value"`
+}
+
+func TestGeneratePodGolden(t *testing.T) {
+	fixture, output := os.Getenv("GOLDEN_FIXTURE"), os.Getenv("GOLDEN_OUTPUT")
+	if fixture == "" || output == "" {
+		t.Skip("GOLDEN_FIXTURE and GOLDEN_OUTPUT are not set")
+	}
+	now, err := time.Parse(time.RFC3339, os.Getenv("GOLDEN_NOW"))
+	require.NoError(t, err)
+	data, err := os.ReadFile(fixture)
+	require.NoError(t, err)
+	podList, err := kubelet.GoldenPodList(data, now, 15*time.Minute)
+	require.NoError(t, err)
+
+	// A cluster name keeps the tagger from probing cloud metadata for one.
+	configmock.New(t).SetWithoutSource("cluster_name", "golden-cluster")
+	env.SetFeatures(t, env.Kubernetes)
+	wmeta := fxutil.Test[workloadmetamock.Mock](t, fx.Options(
+		core.MockBundle(),
+		hostnameimpl.MockModule(),
+		workloadmetafxmock.MockModule(workloadmeta.NewParams()),
+		workloadfilterfxmock.MockModule(),
+		wmcatalog.GetCatalog(),
+		fx.Provide(func() ipc.Component { return ipcmock.New(t) }),
+	))
+	fakeTagger := taggerfxmock.SetupFakeTagger(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go collectors.NewWorkloadMetaCollector(ctx, config.NewMock(t), wmeta, fakeTagger.GetTagStore()).Run(ctx)
+
+	events := util.ParseKubeletPods(podList.Items, false, wmeta)
+	events = append(events, workloadmeta.CollectorEvent{
+		Type: workloadmeta.EventTypeSet,
+		Entity: &workloadmeta.KubeletMetrics{
+			EntityID:        workloadmeta.EntityID{Kind: workloadmeta.KindKubeletMetrics, ID: workloadmeta.KubeletMetricsID},
+			ExpiredPodCount: podList.ExpiredCount,
+		},
+	})
+	wmeta.Notify(events)
+	require.Eventually(t, func() bool {
+		for _, pod := range podList.Items {
+			if pod.Metadata.UID == "" {
+				continue
+			}
+			if tags, _ := fakeTagger.Tag(taggertypes.NewEntityID(taggertypes.KubernetesPodUID, pod.Metadata.UID), taggertypes.LowCardinality); len(tags) == 0 {
+				return false
+			}
+			for _, c := range pod.Status.GetAllContainers() {
+				id, err := kubelet.KubeContainerIDToTaggerEntityID(c.ID)
+				if err != nil {
+					continue
+				}
+				if tags, _ := fakeTagger.Tag(id, taggertypes.HighCardinality); len(tags) == 0 {
+					return false
+				}
+			}
+		}
+		return true
+	}, 10*time.Second, 10*time.Millisecond, "the tagger did not tag every pod and container")
+
+	kubeletConfig := &common.KubeletConfig{OpenmetricsInstance: types.OpenmetricsInstance{Timeout: 10}}
+	provider := NewProvider(workloadfilterfxmock.SetupMockFilter(t), wmeta, kubeletConfig, common.NewPodUtils(fakeTagger), fakeTagger)
+	provider.now = func() time.Time { return now }
+	sender := mocksender.NewMockSender(checkid.ID(t.Name()))
+	sender.SetupAcceptAll()
+	require.NoError(t, provider.Provide(nil, sender))
+
+	byKey := map[string]goldenSeries{}
+	for _, call := range sender.Calls {
+		if call.Method != "Gauge" {
+			continue
+		}
+		s := goldenSeries{
+			Metric: call.Arguments[0].(string),
+			Value:  call.Arguments[1].(float64),
+			Tags:   slices.Compact(slices.Sorted(slices.Values(call.Arguments[3].([]string)))),
+		}
+		byKey[s.Metric+"\x00"+strings.Join(s.Tags, "\x00")] = s
+	}
+	keys := slices.Sorted(func(yield func(string) bool) {
+		for k := range byKey {
+			if !yield(k) {
+				return
+			}
+		}
+	})
+	series := make([]goldenSeries, 0, len(keys))
+	for _, k := range keys {
+		series = append(series, byKey[k])
+	}
+	out, err := json.MarshalIndent(series, "", "  ")
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(output, append(out, '\n'), 0o644))
+}
