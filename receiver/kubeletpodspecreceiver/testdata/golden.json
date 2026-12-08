@@ -2,29 +2,6 @@
   {
     "metric": "kubernetes.containers.last_state.terminated",
     "tags": [
-      "image_id:docker.io/envoyproxy/envoy@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-      "image_name:envoyproxy/envoy",
-      "image_tag:v1.31.0",
-      "kube_app_name:web",
-      "kube_app_part_of:shop",
-      "kube_cluster_name:golden-cluster",
-      "kube_container_name:sidecar",
-      "kube_deployment:web",
-      "kube_namespace:shop",
-      "kube_ownerref_kind:replicaset",
-      "kube_ownerref_name:web-7d4b9c8f6d",
-      "kube_qos:Burstable",
-      "kube_replica_set:web-7d4b9c8f6d",
-      "pod_name:web-7d4b9c8f6d-q8w2n",
-      "pod_phase:running",
-      "reason:error",
-      "short_image:envoy"
-    ],
-    "value": 1
-  },
-  {
-    "metric": "kubernetes.containers.last_state.terminated",
-    "tags": [
       "image_id:registry.example.com/shop/web@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "image_name:registry.example.com/shop/web",
       "image_tag:2.3.1",
@@ -46,9 +23,9 @@
     "value": 1
   },
   {
-    "metric": "kubernetes.containers.restarts",
+    "metric": "kubernetes.containers.last_state.terminated",
     "tags": [
-      "image_id:docker.io/envoyproxy/envoy@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "image_id:sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
       "image_name:envoyproxy/envoy",
       "image_tag:v1.31.0",
       "kube_app_name:web",
@@ -63,31 +40,10 @@
       "kube_replica_set:web-7d4b9c8f6d",
       "pod_name:web-7d4b9c8f6d-q8w2n",
       "pod_phase:running",
+      "reason:error",
       "short_image:envoy"
     ],
-    "value": 5
-  },
-  {
-    "metric": "kubernetes.containers.restarts",
-    "tags": [
-      "image_id:docker.io/envoyproxy/envoy@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-      "image_name:envoyproxy/envoy",
-      "image_tag:v1.31.0",
-      "kube_app_name:web",
-      "kube_app_part_of:shop",
-      "kube_cluster_name:golden-cluster",
-      "kube_container_name:sidecar",
-      "kube_deployment:web",
-      "kube_namespace:shop",
-      "kube_ownerref_kind:replicaset",
-      "kube_ownerref_name:web-7d4b9c8f6d",
-      "kube_qos:Burstable",
-      "kube_replica_set:web-7d4b9c8f6d",
-      "pod_name:web-7d4b9c8f6d-x2k9p",
-      "pod_phase:running",
-      "short_image:envoy"
-    ],
-    "value": 0
+    "value": 1
   },
   {
     "metric": "kubernetes.containers.restarts",
@@ -310,9 +266,9 @@
     "value": 0
   },
   {
-    "metric": "kubernetes.containers.running",
+    "metric": "kubernetes.containers.restarts",
     "tags": [
-      "image_id:docker.io/envoyproxy/envoy@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "image_id:sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
       "image_name:envoyproxy/envoy",
       "image_tag:v1.31.0",
       "kube_app_name:web",
@@ -322,12 +278,36 @@
       "kube_deployment:web",
       "kube_namespace:shop",
       "kube_ownerref_kind:replicaset",
+      "kube_ownerref_name:web-7d4b9c8f6d",
       "kube_qos:Burstable",
       "kube_replica_set:web-7d4b9c8f6d",
+      "pod_name:web-7d4b9c8f6d-q8w2n",
       "pod_phase:running",
       "short_image:envoy"
     ],
-    "value": 1
+    "value": 5
+  },
+  {
+    "metric": "kubernetes.containers.restarts",
+    "tags": [
+      "image_id:sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "image_name:envoyproxy/envoy",
+      "image_tag:v1.31.0",
+      "kube_app_name:web",
+      "kube_app_part_of:shop",
+      "kube_cluster_name:golden-cluster",
+      "kube_container_name:sidecar",
+      "kube_deployment:web",
+      "kube_namespace:shop",
+      "kube_ownerref_kind:replicaset",
+      "kube_ownerref_name:web-7d4b9c8f6d",
+      "kube_qos:Burstable",
+      "kube_replica_set:web-7d4b9c8f6d",
+      "pod_name:web-7d4b9c8f6d-x2k9p",
+      "pod_phase:running",
+      "short_image:envoy"
+    ],
+    "value": 0
   },
   {
     "metric": "kubernetes.containers.running",
@@ -433,9 +413,29 @@
     "value": 1
   },
   {
+    "metric": "kubernetes.containers.running",
+    "tags": [
+      "image_id:sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "image_name:envoyproxy/envoy",
+      "image_tag:v1.31.0",
+      "kube_app_name:web",
+      "kube_app_part_of:shop",
+      "kube_cluster_name:golden-cluster",
+      "kube_container_name:sidecar",
+      "kube_deployment:web",
+      "kube_namespace:shop",
+      "kube_ownerref_kind:replicaset",
+      "kube_qos:Burstable",
+      "kube_replica_set:web-7d4b9c8f6d",
+      "pod_phase:running",
+      "short_image:envoy"
+    ],
+    "value": 1
+  },
+  {
     "metric": "kubernetes.containers.state.waiting",
     "tags": [
-      "image_id:docker.io/envoyproxy/envoy@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "image_id:sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
       "image_name:envoyproxy/envoy",
       "image_tag:v1.31.0",
       "kube_app_name:web",
@@ -561,7 +561,7 @@
       "container_id:1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
       "container_name:sidecar",
       "display_container_name:sidecar_web-7d4b9c8f6d-x2k9p",
-      "image_id:docker.io/envoyproxy/envoy@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "image_id:sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
       "image_name:envoyproxy/envoy",
       "image_tag:v1.31.0",
       "kube_app_name:web",
@@ -611,7 +611,7 @@
       "container_id:2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c",
       "container_name:sidecar",
       "display_container_name:sidecar_web-7d4b9c8f6d-q8w2n",
-      "image_id:docker.io/envoyproxy/envoy@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "image_id:sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
       "image_name:envoyproxy/envoy",
       "image_tag:v1.31.0",
       "kube_app_name:web",
@@ -840,7 +840,7 @@
       "container_id:1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c",
       "container_name:sidecar",
       "display_container_name:sidecar_web-7d4b9c8f6d-x2k9p",
-      "image_id:docker.io/envoyproxy/envoy@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "image_id:sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
       "image_name:envoyproxy/envoy",
       "image_tag:v1.31.0",
       "kube_app_name:web",
@@ -890,7 +890,7 @@
       "container_id:2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c",
       "container_name:sidecar",
       "display_container_name:sidecar_web-7d4b9c8f6d-q8w2n",
-      "image_id:docker.io/envoyproxy/envoy@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "image_id:sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
       "image_name:envoyproxy/envoy",
       "image_tag:v1.31.0",
       "kube_app_name:web",

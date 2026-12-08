@@ -131,7 +131,7 @@
           {
             "name": "sidecar",
             "image": "docker.io/envoyproxy/envoy:v1.31.0",
-            "imageID": "docker.io/envoyproxy/envoy@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "imageID": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
             "ready": true,
             "restartCount": 0,
             "started": true,
@@ -267,7 +267,7 @@
           {
             "name": "sidecar",
             "image": "docker.io/envoyproxy/envoy:v1.31.0",
-            "imageID": "docker.io/envoyproxy/envoy@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "imageID": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
             "ready": false,
             "restartCount": 5,
             "started": false,
@@ -393,7 +393,7 @@
           {
             "name": "exporter",
             "image": "quay.io/prometheus/node-exporter:v1.8.2",
-            "imageID": "quay.io/prometheus/node-exporter@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "imageID": "docker-pullable://quay.io/prometheus/node-exporter@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
             "ready": true,
             "restartCount": 0,
             "started": true,
@@ -732,7 +732,7 @@
           {
             "name": "report",
             "image": "registry.example.com/data/report:3",
-            "imageID": "registry.example.com/data/report@sha256:7777777777777777777777777777777777777777777777777777777777777777",
+            "imageID": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
             "ready": false,
             "restartCount": 0,
             "started": false,
@@ -844,7 +844,7 @@
             "blockOwnerDeletion": true
           }
         ],
-        "deletionTimestamp": "2026-12-08T11:59:30Z",
+        "deletionTimestamp": "2026-12-08T11:58:30Z",
         "deletionGracePeriodSeconds": 30
       },
       "spec": {

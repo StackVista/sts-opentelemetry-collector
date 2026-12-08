@@ -71,7 +71,9 @@ k8sattributes use, so the chart's Agent V2 label layer maps them:
   `app.kubernetes.io/*` labels and, for StatefulSet pods, `persistentvolumeclaim`
   (the last claim name, as the Receiver stores a repeated tag);
 - container series add `k8s.container.name`, `container.image.name`,
-  `container.image.tag` and `container.image.repo_digests`;
+  `container.image.tag` and `container.image.id`, which holds Agent V2's
+  `image_id`: the kubelet's image ID in any format, without Docker's
+  `docker-pullable://` prefix. The label layer maps it to `image_id`;
 - orchestrator and high cardinality add `k8s.pod.name` and `k8s.pod.uid`;
   a CronJob's `k8s.job.name` is only here;
 - high cardinality adds `container.id`.

@@ -14,6 +14,8 @@ import (
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 // goldenNow is the GOLDEN_NOW testdata/agentgolden/generate.sh runs Agent V2 at.
@@ -42,7 +44,7 @@ func agentTagAttributes() map[string]string {
 		"container_id":          attrContainerID,
 		"image_name":            attrImageName,
 		"image_tag":             attrImageTag,
-		"image_id":              attrImageRepoDigest,
+		"image_id":              attrImageID,
 		"kube_deployment":       attrDeployment,
 		"kube_replica_set":      attrReplicaSet,
 		"kube_daemon_set":       attrDaemonSet,
@@ -193,7 +195,7 @@ func TestSeriesShape(t *testing.T) {
 	}
 	for _, p := range byName["kubernetes.cpu.requests"] {
 		assert.Empty(t, p.point)
-		assert.IsType(t, []any{}, p.resource[attrImageRepoDigest], "repo digests are a slice, as k8sattributes sets them")
+		assert.IsType(t, "", p.resource[attrImageID], "the image ID is a string, as Agent V2 tags it")
 	}
 	require.Len(t, byName["kubernetes.pods.expired"], 1)
 	assert.Empty(t, byName["kubernetes.pods.expired"][0].resource)
@@ -261,4 +263,30 @@ func TestLastSetValueWins(t *testing.T) {
 		got = append(got, seriesLine(name, value, attrs))
 	})
 	assert.Equal(t, []string{"m 2 {k8s.namespace.name=ns}", "m 3 {k8s.namespace.name=ns,reason=r}"}, got)
+}
+
+// Owner attributes follow OwnerReferences order; pods that differ only in that
+// order are one workload, so they share one running-count series.
+func TestRunningCountIgnoresOwnerOrder(t *testing.T) {
+	running := func(name string, owners ...metav1.OwnerReference) corev1.Pod {
+		return corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "ns", UID: types.UID(name), OwnerReferences: owners},
+			Status: corev1.PodStatus{Phase: corev1.PodRunning, ContainerStatuses: []corev1.ContainerStatus{{
+				Name: "app", ContainerID: "containerd://" + name,
+				State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{StartedAt: metav1.NewTime(goldenNow)}},
+			}}},
+		}
+	}
+	rs := metav1.OwnerReference{Kind: "ReplicaSet", Name: "web-7d4b9c8f6d"}
+	job := metav1.OwnerReference{Kind: "Job", Name: "web-migrate"}
+	pods := []corev1.Pod{running("a", rs, job), running("b", job, rs)}
+
+	var got []string
+	forEachPoint(podMetrics(pods, goldenNow, 15*time.Minute), func(name string, value float64, _ map[string]string) {
+		if name == "kubernetes.pods.running" || name == "kubernetes.containers.running" {
+			got = append(got, fmt.Sprintf("%s %v", name, value))
+		}
+	})
+	slices.Sort(got)
+	assert.Equal(t, []string{"kubernetes.containers.running 2", "kubernetes.pods.running 2"}, got)
 }

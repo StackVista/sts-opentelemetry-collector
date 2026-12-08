@@ -13,24 +13,26 @@ import (
 
 // Resource attributes, named as kubeletstats and k8sattributes name them.
 const (
-	attrNamespace       = "k8s.namespace.name"
-	attrNode            = "k8s.node.name"
-	attrPodName         = "k8s.pod.name"
-	attrPodUID          = "k8s.pod.uid"
-	attrContainerName   = "k8s.container.name"
-	attrContainerID     = "container.id"
-	attrImageName       = "container.image.name"
-	attrImageTag        = "container.image.tag"
-	attrImageRepoDigest = "container.image.repo_digests"
-	attrDeployment      = "k8s.deployment.name"
-	attrReplicaSet      = "k8s.replicaset.name"
-	attrDaemonSet       = "k8s.daemonset.name"
-	attrStatefulSet     = "k8s.statefulset.name"
-	attrJob             = "k8s.job.name"
-	attrCronJob         = "k8s.cronjob.name"
+	attrNamespace     = "k8s.namespace.name"
+	attrNode          = "k8s.node.name"
+	attrPodName       = "k8s.pod.name"
+	attrPodUID        = "k8s.pod.uid"
+	attrContainerName = "k8s.container.name"
+	attrContainerID   = "container.id"
+	attrImageName     = "container.image.name"
+	attrImageTag      = "container.image.tag"
+	attrImageID       = "container.image.id"
+	attrDeployment    = "k8s.deployment.name"
+	attrReplicaSet    = "k8s.replicaset.name"
+	attrDaemonSet     = "k8s.daemonset.name"
+	attrStatefulSet   = "k8s.statefulset.name"
+	attrJob           = "k8s.job.name"
+	attrCronJob       = "k8s.cronjob.name"
 	// Agent V2 tags with no semantic convention keep their Agent V2 name.
 	attrPVC = "persistentvolumeclaim"
 )
+
+const dockerImageIDPrefix = "docker-pullable://"
 
 // cardinality is the Agent V2 tagger cardinality a series is tagged with.
 type cardinality int
@@ -61,9 +63,12 @@ func (a *attributes) set(key, value string) {
 	*a = append(*a, attribute{key, value})
 }
 
+// identity is independent of insertion order, which follows OwnerReferences.
 func (a attributes) identity() string {
+	sorted := slices.Clone(a)
+	slices.SortFunc(sorted, func(x, y attribute) int { return strings.Compare(x.key, y.key) })
 	var b strings.Builder
-	for _, kv := range a {
+	for _, kv := range sorted {
 		b.WriteString(kv.key)
 		b.WriteByte(0)
 		b.WriteString(kv.value)
@@ -163,10 +168,7 @@ func containerAttributes(
 			a.set(attrImageTag, tag)
 		}
 	}
-	if ref, err := reference.ParseAnyReference(status.ImageID); err == nil {
-		if _, ok := ref.(reference.Canonical); ok {
-			a.set(attrImageRepoDigest, ref.String())
-		}
-	}
+	// Agent V2's image_id: the kubelet's imageID in any format, without Docker's prefix.
+	a.set(attrImageID, strings.TrimPrefix(status.ImageID, dockerImageIDPrefix))
 	return a
 }

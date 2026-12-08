@@ -21,7 +21,7 @@ const (
 	kubeletSecurePort  = "10250"
 	serviceAccountDir  = "/var/run/secrets/kubernetes.io/serviceaccount/"
 	podsPath           = "pods"
-	maxPodsBodyBytes   = 512 << 20
+	maxPodsBodyBytes   = 64 << 20
 	errorBodySnippetSz = 512
 )
 

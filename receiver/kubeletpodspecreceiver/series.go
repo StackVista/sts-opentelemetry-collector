@@ -69,10 +69,6 @@ func (b *seriesBuilder) metrics() pmetric.Metrics {
 		rm := md.ResourceMetrics().AppendEmpty()
 		attrs := rm.Resource().Attributes()
 		for _, kv := range r.attrs {
-			if kv.key == attrImageRepoDigest {
-				attrs.PutEmptySlice(kv.key).AppendEmpty().SetStr(kv.value)
-				continue
-			}
 			attrs.PutStr(kv.key, kv.value)
 		}
 		sm := rm.ScopeMetrics().AppendEmpty()
