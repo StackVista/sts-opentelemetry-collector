@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/google/cel-go/common/types"
@@ -112,6 +113,8 @@ func (me *Mapper) MapComponent(
 		for key, value := range tags {
 			tagsList = append(tagsList, key+":"+value)
 		}
+		// Topology sync digests the serialized component, so the order must be stable.
+		sort.Strings(tagsList)
 	}
 
 	var resourceDefinition *structpb.Struct

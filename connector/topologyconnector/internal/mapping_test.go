@@ -340,9 +340,6 @@ func TestMappingSpan_MapComponent(t *testing.T) {
 			eval, _ := NewCELEvaluator(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
 			got, err := mapper.MapComponent(tt.mapping, eval, tt.evalContext.CloneWithVariables(tt.vars))
 			assert.Equal(t, errorStrings(tt.expectErr), errorStrings(err))
-			if got != nil {
-				sort.Strings(got.Tags)
-			}
 			if tt.want != nil {
 				sort.Strings(tt.want.Tags)
 			}
