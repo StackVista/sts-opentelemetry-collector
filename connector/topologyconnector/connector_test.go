@@ -97,10 +97,6 @@ func newConnectorEnv(t *testing.T, signal settingsproto.OtelInputSignal) *connec
 			Name:          "tag_regex_cache",
 			EnableMetrics: false,
 		},
-		metrics.MeteredCacheSettings{
-			Name:          "tag_template_cache",
-			EnableMetrics: false,
-		},
 	)
 
 	metadataPublisher := NewMetadataPublisher(logger)

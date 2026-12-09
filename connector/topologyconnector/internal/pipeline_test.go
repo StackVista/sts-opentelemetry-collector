@@ -543,7 +543,7 @@ func TestPipeline_ConvertSpanToTopologyStreamMessage(t *testing.T) {
 		},
 	}
 
-	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second), makeMeteredCacheSettings(100, 30*time.Second))
+	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -584,7 +584,7 @@ func TestPipeline_ConvertSpanToTopologyStreamMessage(t *testing.T) {
 		}
 		eval, _ := NewCELEvaluator(ctx, makeMeteredCacheSettings(100, 30*time.Second))
 		deduplicator := NewNoopDeduplicator()
-		mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second), makeMeteredCacheSettings(100, 30*time.Second))
+		mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
 		result := ConvertSpanToTopologyStreamMessage(
 			ctx,
 			zaptest.NewLogger(t),
@@ -666,7 +666,7 @@ func TestPipeline_ConvertSpanToTopologyStreamMessage(t *testing.T) {
 		}
 		eval, _ := NewCELEvaluator(ctx, makeMeteredCacheSettings(100, 30*time.Second))
 		deduplicator := NewNoopDeduplicator()
-		mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second), makeMeteredCacheSettings(100, 30*time.Second))
+		mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
 		result := ConvertSpanToTopologyStreamMessage(
 			ctx,
 			zaptest.NewLogger(t),
@@ -864,7 +864,7 @@ func TestPipeline_ConvertMetricsToTopologyStreamMessage_MultipleComponents(t *te
 		},
 	}
 
-	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second), makeMeteredCacheSettings(100, 30*time.Second))
+	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
 	ctx := context.Background()
 	metricsReporter := &noopMetrics{}
 	eval, _ := NewCELEvaluator(ctx, makeMeteredCacheSettings(100, 30*time.Second))
@@ -1120,7 +1120,7 @@ func TestPipeline_ConvertMetricsToTopologyStreamMessage(t *testing.T) {
 	}
 
 	unifyMessages(t, &expected)
-	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second), makeMeteredCacheSettings(100, 30*time.Second))
+	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -1188,7 +1188,7 @@ func TestPipeline_ConvertLogToTopologyStreamMessage_DeleteComponent(t *testing.T
 
 	eval, _ := NewCELEvaluator(ctx, makeMeteredCacheSettings(100, 30*time.Second))
 	deduplicator := NewNoopDeduplicator()
-	mapper := NewMapper(ctx, makeMeteredCacheSettings(100, 30*time.Second), makeMeteredCacheSettings(100, 30*time.Second))
+	mapper := NewMapper(ctx, makeMeteredCacheSettings(100, 30*time.Second))
 	metricsReporter := &noopMetrics{}
 
 	result := ConvertLogToTopologyStreamMessage(
@@ -1254,7 +1254,7 @@ func TestPipeline_ConvertLogToTopologyStreamMessage_DeleteRelation(t *testing.T)
 
 	eval, _ := NewCELEvaluator(ctx, makeMeteredCacheSettings(100, 30*time.Second))
 	deduplicator := NewNoopDeduplicator()
-	mapper := NewMapper(ctx, makeMeteredCacheSettings(100, 30*time.Second), makeMeteredCacheSettings(100, 30*time.Second))
+	mapper := NewMapper(ctx, makeMeteredCacheSettings(100, 30*time.Second))
 	metricsReporter := &noopMetrics{}
 
 	result := ConvertLogToTopologyStreamMessage(
@@ -1329,7 +1329,7 @@ func TestPipeline_ConvertLogToTopologyStreamMessage_DeleteComponent_SkipsUnrefer
 
 	eval, _ := NewCELEvaluator(ctx, makeMeteredCacheSettings(100, 30*time.Second))
 	deduplicator := NewNoopDeduplicator()
-	mapper := NewMapper(ctx, makeMeteredCacheSettings(100, 30*time.Second), makeMeteredCacheSettings(100, 30*time.Second))
+	mapper := NewMapper(ctx, makeMeteredCacheSettings(100, 30*time.Second))
 	metricsReporter := &noopMetrics{}
 
 	result := ConvertLogToTopologyStreamMessage(
@@ -1398,7 +1398,7 @@ func TestPipeline_ConvertLogToTopologyStreamMessage_DeleteComponent_ReferencedVa
 
 	eval, _ := NewCELEvaluator(ctx, makeMeteredCacheSettings(100, 30*time.Second))
 	deduplicator := NewNoopDeduplicator()
-	mapper := NewMapper(ctx, makeMeteredCacheSettings(100, 30*time.Second), makeMeteredCacheSettings(100, 30*time.Second))
+	mapper := NewMapper(ctx, makeMeteredCacheSettings(100, 30*time.Second))
 	metricsReporter := &noopMetrics{}
 
 	result := ConvertLogToTopologyStreamMessage(
@@ -1532,7 +1532,7 @@ func TestPipeline_Deduplication(t *testing.T) {
 		&MockExpressionRefManager{exprRefSummaries},
 	)
 
-	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second), makeMeteredCacheSettings(100, 30*time.Second))
+	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
 	eval, _ := NewCELEvaluator(ctx, makeMeteredCacheSettings(100, 30*time.Second))
 
 	buildMetrics := func() pmetric.Metrics {

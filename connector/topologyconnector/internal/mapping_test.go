@@ -334,7 +334,7 @@ func TestMappingSpan_MapComponent(t *testing.T) {
 		},
 	}
 
-	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second), makeMeteredCacheSettings(100, 30*time.Second))
+	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			eval, _ := NewCELEvaluator(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
@@ -578,7 +578,7 @@ func TestResolveTagMappings(t *testing.T) {
 		},
 	}
 
-	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second), makeMeteredCacheSettings(100, 30*time.Second))
+	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -734,7 +734,7 @@ func TestMapping_MapRelation(t *testing.T) {
 		},
 	}
 
-	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second), makeMeteredCacheSettings(100, 30*time.Second))
+	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			eval, _ := NewCELEvaluator(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
@@ -762,7 +762,7 @@ func errorStrings(errs []error) []string {
 func TestNestedConfigurationAndStatus(t *testing.T) {
 	evaluator, err := NewCELEvaluator(context.Background(), makeMeteredCacheSettings(100, time.Minute))
 	require.NoError(t, err)
-	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, time.Minute), makeMeteredCacheSettings(100, time.Minute))
+	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, time.Minute))
 	ctx := NewLogEvalContext(NewLog("object", map[string]any{
 		"metadata": map[string]any{"name": "example", "managedFields": []any{"noise"}},
 		"spec":     map[string]any{"replicas": int64(2)},
@@ -791,4 +791,44 @@ func TestNestedConfigurationAndStatus(t *testing.T) {
 		"conditions": []any{map[string]any{"ready": true, "reason": nil}},
 		"nested":     map[string]any{"count": float64(2)},
 	}, component.StatusData.AsMap())
+}
+
+func TestResolveTagMappings_RegexTargets(t *testing.T) {
+	testResource := ptrace.NewResourceSpans()
+	attrs := testResource.Resource().Attributes()
+	attrs.PutStr("old.threshold", "1")
+	attrs.PutStr("new.threshold", "2")
+	attrs.PutStr("label.app", "cart")
+	attrs.PutEmptyBytes("blob").FromRaw([]byte{1, 2})
+
+	eval, _ := NewCELEvaluator(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
+	ctx := NewSpanEvalContext(
+		NewSpan("name", "client", "ok", "", ptrace.NewSpan().Attributes().AsRaw()),
+		NewScope("name", "version", ptrace.NewScopeSpans().Scope().Attributes().AsRaw()),
+		NewResource(attrs.AsRaw()),
+	)
+	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
+
+	t.Run("source keys mapping to the same target resolve in sorted key order", func(t *testing.T) {
+		mappings := []settingsproto.OtelTagMapping{{
+			Source:  anyExpr("resource.attributes"),
+			Pattern: ptr(`(?:old|new)\.(threshold)`),
+			Target:  "${1}",
+		}}
+		for i := 0; i < 20; i++ {
+			got, errs := mapper.ResolveTagMappings(mappings, eval, ctx)
+			require.Empty(t, errs)
+			assert.Equal(t, map[string]string{"threshold": "2"}, got)
+		}
+	})
+
+	t.Run("braced capture group followed by text, unmatched bytes value ignored", func(t *testing.T) {
+		got, errs := mapper.ResolveTagMappings([]settingsproto.OtelTagMapping{{
+			Source:  anyExpr("resource.attributes"),
+			Pattern: ptr(`label\.(.*)`),
+			Target:  "selector_${1}_label",
+		}}, eval, ctx)
+		require.Empty(t, errs)
+		assert.Equal(t, map[string]string{"selector_app_label": "cart"}, got)
+	})
 }

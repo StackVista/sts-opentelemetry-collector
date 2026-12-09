@@ -16,20 +16,13 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
-var placeholderRegex = regexp.MustCompile(`\$\{(\d+)\}`)
-
 type Mapper struct {
-	regexCache    *metrics.MeteredCache[string, *regexp.Regexp]
-	templateCache *metrics.MeteredCache[string, string]
+	regexCache *metrics.MeteredCache[string, *regexp.Regexp]
 }
 
-func NewMapper(
-	ctx context.Context,
-	tagRegexCacheSettings, tagTemplateCacheSettings metrics.MeteredCacheSettings,
-) *Mapper {
+func NewMapper(ctx context.Context, tagRegexCacheSettings metrics.MeteredCacheSettings) *Mapper {
 	return &Mapper{
-		regexCache:    metrics.NewCache[string, *regexp.Regexp](ctx, tagRegexCacheSettings, nil),
-		templateCache: metrics.NewCache[string, string](ctx, tagTemplateCacheSettings, nil),
+		regexCache: metrics.NewCache[string, *regexp.Regexp](ctx, tagRegexCacheSettings, nil),
 	}
 }
 
@@ -233,20 +226,21 @@ func (me *Mapper) resolveKeyValueMappings(
 			me.regexCache.Add(*m.Pattern, re)
 		}
 
-		// Convert the target template to the format expected by ExpandString ("$1")
-		// and cache it for reuse.
-		expandTemplate, ok := me.templateCache.Get(m.Target)
-		if !ok {
-			expandTemplate = placeholderRegex.ReplaceAllStringFunc(m.Target, func(s string) string {
-				// s is the matched string, e.g., "${1}"
-				// we need to extract the "1" and return "$1"
-				return "$" + s[2:len(s)-1]
-			})
-			me.templateCache.Add(m.Target, expandTemplate)
+		// Sorted so that when several source keys map to the same target, the same one wins every time.
+		sourceKeys := make([]string, 0, len(resolvedMap))
+		for key := range resolvedMap {
+			sourceKeys = append(sourceKeys, key)
 		}
+		sort.Strings(sourceKeys)
 
-		for key, value := range resolvedMap {
-			strVal, stringifyErr := stringifyTagValue(value)
+		for _, key := range sourceKeys {
+			// Use FindStringSubmatchIndex to avoid allocating strings for matches.
+			matchIndexes := re.FindStringSubmatchIndex(key)
+			if len(matchIndexes) == 0 {
+				continue
+			}
+
+			strVal, stringifyErr := stringifyTagValue(resolvedMap[key])
 			if stringifyErr != nil {
 				errs = append(
 					errs,
@@ -258,15 +252,8 @@ func (me *Mapper) resolveKeyValueMappings(
 				continue
 			}
 
-			// Use FindStringSubmatchIndex to avoid allocating strings for matches.
-			matchIndexes := re.FindStringSubmatchIndex(key)
-			if len(matchIndexes) == 0 {
-				continue
-			}
-
-			// Use ExpandString for an efficient, allocation-optimized substitution.
-			targetKeyBytes := re.ExpandString(nil, expandTemplate, key, matchIndexes)
-			targetKey := string(targetKeyBytes)
+			// ExpandString accepts the "${1}" placeholders of the target as-is.
+			targetKey := string(re.ExpandString(nil, m.Target, key, matchIndexes))
 
 			// Preserve existing (explicit) keys
 			if _, exists := tags[targetKey]; exists {
