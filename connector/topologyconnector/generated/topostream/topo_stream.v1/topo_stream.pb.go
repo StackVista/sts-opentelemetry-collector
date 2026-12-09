@@ -87,8 +87,17 @@ type TopologyStreamComponent struct {
 	// StatusData.
 	// Contains the current status of a running component. Summary of a component lifecycle.
 	// We have a `Show Status` button on the "Highlight pages" that gives you access to this info.
-	StatusData    *structpb.Struct `protobuf:"bytes,11,opt,name=status_data,json=statusData,proto3" json:"status_data,omitempty"`
-	Tags          []string         `protobuf:"bytes,12,rep,name=tags,proto3" json:"tags,omitempty"`
+	StatusData *structpb.Struct `protobuf:"bytes,11,opt,name=status_data,json=statusData,proto3" json:"status_data,omitempty"`
+	Tags       []string         `protobuf:"bytes,12,rep,name=tags,proto3" json:"tags,omitempty"`
+	// Derived key/value data stored as the component's properties. Unlike tags, properties are not indexed and not
+	// searchable. They exist because:
+	//  - Overview pages and other bulk reads need values from resource_definition/status_data (for example restarts
+	//    or ready containers) without loading the full source data of every component.
+	//  - Monitor functions read per-component settings from properties (for example per-resource threshold overrides
+	//    under `<monitor>/overrides`). This keeps monitors independent of the format of the source data.
+	//  - Query templates use derived values, such as pod selectors built from a service's spec.selector.
+	// Values that are not useful as search criteria, such as metric-like counts, belong here rather than in tags.
+	Properties    map[string]string `protobuf:"bytes,13,rep,name=properties,proto3" json:"properties,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -168,6 +177,13 @@ func (x *TopologyStreamComponent) GetStatusData() *structpb.Struct {
 func (x *TopologyStreamComponent) GetTags() []string {
 	if x != nil {
 		return x.Tags
+	}
+	return nil
+}
+
+func (x *TopologyStreamComponent) GetProperties() map[string]string {
+	if x != nil {
+		return x.Properties
 	}
 	return nil
 }
@@ -719,7 +735,7 @@ var File_topo_stream_proto protoreflect.FileDescriptor
 
 const file_topo_stream_proto_rawDesc = "" +
 	"\n" +
-	"\x11topo_stream.proto\x12\x0etopo_stream.v1\x1a\x1cgoogle/protobuf/struct.proto\"\x92\x03\n" +
+	"\x11topo_stream.proto\x12\x0etopo_stream.v1\x1a\x1cgoogle/protobuf/struct.proto\"\xaa\x04\n" +
 	"\x17TopologyStreamComponent\x12\x1f\n" +
 	"\vexternal_id\x18\x01 \x01(\tR\n" +
 	"externalId\x12 \n" +
@@ -730,7 +746,13 @@ const file_topo_stream_proto_rawDesc = "" +
 	" \x01(\v2\x17.google.protobuf.StructR\x12resourceDefinition\x128\n" +
 	"\vstatus_data\x18\v \x01(\v2\x17.google.protobuf.StructR\n" +
 	"statusData\x12\x12\n" +
-	"\x04tags\x18\f \x03(\tR\x04tagsJ\x04\b\x05\x10\x06J\x04\b\x06\x10\aJ\x04\b\a\x10\bJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
+	"\x04tags\x18\f \x03(\tR\x04tags\x12W\n" +
+	"\n" +
+	"properties\x18\r \x03(\v27.topo_stream.v1.TopologyStreamComponent.PropertiesEntryR\n" +
+	"properties\x1a=\n" +
+	"\x0fPropertiesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\x05\x10\x06J\x04\b\x06\x10\aJ\x04\b\a\x10\bJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
 	"R\x0ftype_identifierR\n" +
 	"layer_nameR\x10layer_identifierR\vdomain_nameR\x11domain_identifier\"\xce\x02\n" +
 	"\x16TopologyStreamRelation\x12\x1f\n" +
@@ -798,7 +820,7 @@ func file_topo_stream_proto_rawDescGZIP() []byte {
 }
 
 var file_topo_stream_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_topo_stream_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_topo_stream_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_topo_stream_proto_goTypes = []any{
 	(TopologyStreamRelationDependencyType)(0), // 0: topo_stream.v1.TopologyStreamRelationDependencyType
 	(*TopologyStreamComponent)(nil),           // 1: topo_stream.v1.TopologyStreamComponent
@@ -808,26 +830,28 @@ var file_topo_stream_proto_goTypes = []any{
 	(*TopologyStreamSnapshotData)(nil),        // 5: topo_stream.v1.TopologyStreamSnapshotData
 	(*TopologyStreamRepeatElementsData)(nil),  // 6: topo_stream.v1.TopologyStreamRepeatElementsData
 	(*TopologyStreamMessage)(nil),             // 7: topo_stream.v1.TopologyStreamMessage
-	(*structpb.Struct)(nil),                   // 8: google.protobuf.Struct
+	nil,                                       // 8: topo_stream.v1.TopologyStreamComponent.PropertiesEntry
+	(*structpb.Struct)(nil),                   // 9: google.protobuf.Struct
 }
 var file_topo_stream_proto_depIdxs = []int32{
-	8,  // 0: topo_stream.v1.TopologyStreamComponent.resource_definition:type_name -> google.protobuf.Struct
-	8,  // 1: topo_stream.v1.TopologyStreamComponent.status_data:type_name -> google.protobuf.Struct
-	0,  // 2: topo_stream.v1.TopologyStreamRelation.dependency_type:type_name -> topo_stream.v1.TopologyStreamRelationDependencyType
-	1,  // 3: topo_stream.v1.TopologyStreamSnapshotData.components:type_name -> topo_stream.v1.TopologyStreamComponent
-	2,  // 4: topo_stream.v1.TopologyStreamSnapshotData.relations:type_name -> topo_stream.v1.TopologyStreamRelation
-	4,  // 5: topo_stream.v1.TopologyStreamSnapshotData.errors:type_name -> topo_stream.v1.TopoStreamError
-	1,  // 6: topo_stream.v1.TopologyStreamRepeatElementsData.components:type_name -> topo_stream.v1.TopologyStreamComponent
-	2,  // 7: topo_stream.v1.TopologyStreamRepeatElementsData.relations:type_name -> topo_stream.v1.TopologyStreamRelation
-	4,  // 8: topo_stream.v1.TopologyStreamRepeatElementsData.errors:type_name -> topo_stream.v1.TopoStreamError
-	5,  // 9: topo_stream.v1.TopologyStreamMessage.topology_stream_snapshot_data:type_name -> topo_stream.v1.TopologyStreamSnapshotData
-	6,  // 10: topo_stream.v1.TopologyStreamMessage.topology_stream_repeat_elements_data:type_name -> topo_stream.v1.TopologyStreamRepeatElementsData
-	3,  // 11: topo_stream.v1.TopologyStreamMessage.topology_stream_remove:type_name -> topo_stream.v1.TopologyStreamRemove
-	12, // [12:12] is the sub-list for method output_type
-	12, // [12:12] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	9,  // 0: topo_stream.v1.TopologyStreamComponent.resource_definition:type_name -> google.protobuf.Struct
+	9,  // 1: topo_stream.v1.TopologyStreamComponent.status_data:type_name -> google.protobuf.Struct
+	8,  // 2: topo_stream.v1.TopologyStreamComponent.properties:type_name -> topo_stream.v1.TopologyStreamComponent.PropertiesEntry
+	0,  // 3: topo_stream.v1.TopologyStreamRelation.dependency_type:type_name -> topo_stream.v1.TopologyStreamRelationDependencyType
+	1,  // 4: topo_stream.v1.TopologyStreamSnapshotData.components:type_name -> topo_stream.v1.TopologyStreamComponent
+	2,  // 5: topo_stream.v1.TopologyStreamSnapshotData.relations:type_name -> topo_stream.v1.TopologyStreamRelation
+	4,  // 6: topo_stream.v1.TopologyStreamSnapshotData.errors:type_name -> topo_stream.v1.TopoStreamError
+	1,  // 7: topo_stream.v1.TopologyStreamRepeatElementsData.components:type_name -> topo_stream.v1.TopologyStreamComponent
+	2,  // 8: topo_stream.v1.TopologyStreamRepeatElementsData.relations:type_name -> topo_stream.v1.TopologyStreamRelation
+	4,  // 9: topo_stream.v1.TopologyStreamRepeatElementsData.errors:type_name -> topo_stream.v1.TopoStreamError
+	5,  // 10: topo_stream.v1.TopologyStreamMessage.topology_stream_snapshot_data:type_name -> topo_stream.v1.TopologyStreamSnapshotData
+	6,  // 11: topo_stream.v1.TopologyStreamMessage.topology_stream_repeat_elements_data:type_name -> topo_stream.v1.TopologyStreamRepeatElementsData
+	3,  // 12: topo_stream.v1.TopologyStreamMessage.topology_stream_remove:type_name -> topo_stream.v1.TopologyStreamRemove
+	13, // [13:13] is the sub-list for method output_type
+	13, // [13:13] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_topo_stream_proto_init() }
@@ -847,7 +871,7 @@ func file_topo_stream_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_topo_stream_proto_rawDesc), len(file_topo_stream_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   7,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
