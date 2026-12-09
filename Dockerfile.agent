@@ -2,8 +2,8 @@
 ARG BASE_IMAGE=registry.suse.com/bci/bci-micro:15.7@sha256:8415009d94ac3f2e919c941e57d086cb710a93cbfac3a42a647b546c74fc9a05
 
 FROM --platform=$BUILDPLATFORM registry.suse.com/bci/golang:1.27.4@sha256:7ad7015fa2bb755f8ab8abdfc1c89ac947bfe0fa8d0614fad965e48a8087b671 AS builder
-# Build only with this image's compiler; a go.work bump waits for a matching builder.
-ENV GOTOOLCHAIN=local
+# Exact compiler; Go downloads and checksum-verifies it while the BCI image lags.
+ENV GOTOOLCHAIN=go1.27.4
 
 ARG TARGETOS=linux
 ARG TARGETARCH

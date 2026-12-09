@@ -7,13 +7,15 @@ outputs=(
   extension/settingsproviderextension/generated/settingsschema/model.gen.go
   go.work.sum
 )
-go_version=$(sed -n 's/^go \([0-9][0-9.]*\)$/\1/p' go.work)
+builder_image=$(sed -n 's/^FROM --platform=$BUILDPLATFORM \([^ ]*\) AS builder$/\1/p' Dockerfile)
+toolchain=$(sed -n 's/^ENV GOTOOLCHAIN=\(go[0-9][0-9.]*\)$/\1/p' Dockerfile)
+: "${builder_image:?Dockerfile builder stage not found}" "${toolchain:?Dockerfile GOTOOLCHAIN pin not found}"
 name="renovate-codegen-$$"
 trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
 
 git ls-files -z | tar --null -T - -cf - | timeout 600 docker run -i --name "$name" \
-  --cap-drop=ALL --security-opt=no-new-privileges --env GOTOOLCHAIN=local \
-  "registry.suse.com/bci/golang:${go_version}" sh -euc '
+  --cap-drop=ALL --security-opt=no-new-privileges --env "GOTOOLCHAIN=${toolchain}" \
+  "${builder_image}" sh -euc '
     mkdir /source && cd /source && tar --no-same-owner -xf -
     go -C extension/settingsproviderextension generate ./generated/settingsproto/... ./generated/settingsschema/...' >&2
 

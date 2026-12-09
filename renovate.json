@@ -23,12 +23,14 @@
     },
     {
       "customType": "regex",
-      "description": "Update the Go workspace compiler with the module and build versions",
+      "description": "Update the Go workspace and image build compilers with the module and CI versions",
       "managerFilePatterns": [
-        "/(^|/)go\\.work$/"
+        "/(^|/)go\\.work$/",
+        "/^Dockerfile[^/]*$/"
       ],
       "matchStrings": [
-        "(?:^|\\n)go (?<currentValue>\\d+\\.\\d+\\.\\d+)"
+        "(?:^|\\n)go (?<currentValue>\\d+\\.\\d+\\.\\d+)",
+        "ENV GOTOOLCHAIN=go(?<currentValue>\\d+\\.\\d+\\.\\d+)"
       ],
       "datasourceTemplate": "golang-version",
       "depNameTemplate": "go"
@@ -85,7 +87,7 @@
       "enabled": false
     },
     {
-      "description": "Update Go across the workspace, modules, CI, Mise and builder images together",
+      "description": "Update Go across the workspace, modules, CI, Mise and image build toolchains together",
       "matchPackageNames": [
         "go",
         "golang/go",
