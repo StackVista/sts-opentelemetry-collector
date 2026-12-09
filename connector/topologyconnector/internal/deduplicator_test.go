@@ -371,3 +371,27 @@ func (m *MockExpressionRefReader) Current(
 ) *types.ExpressionRefSummary {
 	return m.expressionRefSummaries[signal][mappingIdentifier]
 }
+
+func TestProjectionHash_DelimitersInValuesDoNotCollide(t *testing.T) {
+	ref := types.NewExpressionRefSummary(
+		types.EntityRefSummary{},
+		types.EntityRefSummary{},
+		types.EntityRefSummary{AllAttributes: true},
+		types.EntityRefSummary{},
+		types.EntityRefSummary{},
+		types.EntityRefSummary{},
+	)
+	hasher := &SignalMappingProjectionHasher{}
+	hash := func(attrs map[string]any) string {
+		return hasher.ProjectionHash("m1", settingsproto.METRICS, &ExpressionEvalContext{Datapoint: NewDatapoint(attrs)}, ref)
+	}
+
+	require.NotEqual(t,
+		hash(map[string]any{"a": "x;KbVSy"}),
+		hash(map[string]any{"a": "x", "b": "y"}),
+		"a string value containing delimiter bytes must not look like extra entries")
+	require.NotEqual(t,
+		hash(map[string]any{"a": map[string]any{}}),
+		hash(map[string]any{"a": []any{}}),
+		"an empty map and an empty list must hash differently")
+}
