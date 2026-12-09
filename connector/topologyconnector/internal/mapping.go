@@ -195,16 +195,20 @@ func (me *Mapper) resolveKeyValueMappings(
 
 	for _, m := range mappings {
 		if m.Pattern == nil {
-			// no regex pattern assumes standard string expr evaluation
-			val, err := evaluator.EvalStringExpression(
-				settingsproto.OtelStringExpression{Expression: m.Source.Expression}, evalCtx,
-			)
+			val, err := evaluator.EvalAnyExpression(m.Source, evalCtx)
 			if err != nil {
 				errs = append(errs,
 					newCelEvaluationError("failed to evaluate %s source %q: %v", kind, m.Source.Expression, err))
 				continue
 			}
-			tags[m.Target] = val
+			// Same conversion as pattern matches, so a pattern never changes which value types are accepted.
+			strVal, stringifyErr := stringifyTagValue(val)
+			if stringifyErr != nil {
+				errs = append(errs,
+					newCelEvaluationError("%s source %q is not a string: %v", kind, m.Source.Expression, stringifyErr))
+				continue
+			}
+			tags[m.Target] = strVal
 			continue
 		}
 

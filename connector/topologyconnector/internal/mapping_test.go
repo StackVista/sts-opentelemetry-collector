@@ -463,15 +463,19 @@ func TestResolveTagMappings(t *testing.T) {
 			},
 		},
 		{
-			name: "invalid map source without pattern (string expression expected)",
+			name: "values without pattern are converted the same way as pattern matches",
 			mappings: []settingsproto.OtelTagMapping{
-				{
-					Source: anyExpr("scope.attributes"),
-					Target: "oops",
-				},
+				{Source: anyExpr(`scope.attributes["telemetry.sdk.intAttr"]`), Target: "int"},
+				{Source: anyExpr(`resource.attributes["service.name"] == "billing"`), Target: "bool"},
+				{Source: anyExpr(`resource.attributes["process.command_args"]`), Target: "list"},
+				{Source: anyExpr(`resource.attributes["deployment"]`), Target: "map"},
 			},
-			want:          map[string]string{},
-			errorContains: "failed to evaluate OtelTagMapping source \"scope.attributes\": expected string type, got: map(string, dyn), for expression 'scope.attributes'",
+			want: map[string]string{
+				"int":  "5",
+				"bool": "true",
+				"list": "java -jar app.jar",
+				"map":  `{"env":"prod","region":"eu-west-1"}`,
+			},
 		},
 		// cases for group merge mapping and explicit mapping trying to populate the same key
 		{
