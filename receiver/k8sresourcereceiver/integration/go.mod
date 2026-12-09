@@ -1,6 +1,6 @@
 module github.com/stackvista/sts-opentelemetry-collector/receiver/k8sresourcereceiver/integration
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/stackvista/sts-opentelemetry-collector/receiver/k8sresourcereceiver v0.0.0
