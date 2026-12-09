@@ -152,6 +152,11 @@ func (p *DefaultExpressionRefManager) collectRefsForComponentFieldMapping(
 				agg.walkAny(p.evaluator, tm.Source)
 			}
 		}
+		if componentFieldMapping.Properties != nil {
+			for _, pm := range *componentFieldMapping.Properties {
+				agg.walkAny(p.evaluator, pm.Source)
+			}
+		}
 		if componentFieldMapping.Version != nil {
 			agg.walkOptionalString(p.evaluator, componentFieldMapping.Version)
 		}

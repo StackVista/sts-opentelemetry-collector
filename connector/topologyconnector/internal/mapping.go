@@ -79,25 +79,32 @@ func (me *Mapper) MapComponent(
 	}
 
 	tags := make(map[string]string)
-	processTags := func(tagMappings *[]settingsproto.OtelTagMapping, optional bool) {
-		if tagMappings == nil {
-			return
-		}
-		resolved, errs := me.ResolveTagMappings(*tagMappings, expressionEvaluator, expressionEvalCtx)
+	properties := make(map[string]string)
+	mergeResolved := func(into map[string]string, field string, optional bool, resolved map[string]string, errs []error) {
 		for k, v := range resolved {
-			tags[k] = v
+			into[k] = v
 		}
 		for _, err := range errs {
-			errsToReturn = joinError(errsToReturn, err, "tags", optional)
+			errsToReturn = joinError(errsToReturn, err, field, optional)
+		}
+	}
+	processFieldMapping := func(fieldMapping *settingsproto.OtelComponentMappingFieldMapping, optional bool) {
+		if fieldMapping == nil {
+			return
+		}
+		if fieldMapping.Tags != nil {
+			resolved, errs := me.ResolveTagMappings(*fieldMapping.Tags, expressionEvaluator, expressionEvalCtx)
+			mergeResolved(tags, "tags", optional, resolved, errs)
+		}
+		if fieldMapping.Properties != nil {
+			resolved, errs := me.ResolvePropertyMappings(*fieldMapping.Properties, expressionEvaluator, expressionEvalCtx)
+			mergeResolved(properties, "properties", optional, resolved, errs)
 		}
 	}
 
-	if mapping.Output.Optional != nil {
-		processTags(mapping.Output.Optional.Tags, true)
-	}
-	if mapping.Output.Required != nil {
-		processTags(mapping.Output.Required.Tags, false)
-	}
+	// Required is processed last so its values win over optional ones for the same key.
+	processFieldMapping(mapping.Output.Optional, true)
+	processFieldMapping(mapping.Output.Required, false)
 
 	var tagsList []string
 	if len(tags) > 0 {
@@ -151,6 +158,9 @@ func (me *Mapper) MapComponent(
 		StatusData:         statusData,
 		Tags:               tagsList,
 	}
+	if len(properties) > 0 {
+		result.Properties = properties
+	}
 	if len(errsToReturn) > 0 {
 		return nil, errsToReturn
 	}
@@ -158,6 +168,28 @@ func (me *Mapper) MapComponent(
 }
 
 func (me *Mapper) ResolveTagMappings(
+	mappings []settingsproto.OtelTagMapping,
+	evaluator ExpressionEvaluator,
+	evalCtx *ExpressionEvalContext,
+) (map[string]string, []error) {
+	return me.resolveKeyValueMappings("OtelTagMapping", mappings, evaluator, evalCtx)
+}
+
+func (me *Mapper) ResolvePropertyMappings(
+	mappings []settingsproto.OtelPropertyMapping,
+	evaluator ExpressionEvaluator,
+	evalCtx *ExpressionEvalContext,
+) (map[string]string, []error) {
+	asTagMappings := make([]settingsproto.OtelTagMapping, len(mappings))
+	for i, m := range mappings {
+		asTagMappings[i] = settingsproto.OtelTagMapping(m)
+	}
+	return me.resolveKeyValueMappings("OtelPropertyMapping", asTagMappings, evaluator, evalCtx)
+}
+
+// resolveKeyValueMappings evaluates tag-shaped mappings; kind names the mapping type in errors.
+func (me *Mapper) resolveKeyValueMappings(
+	kind string,
 	mappings []settingsproto.OtelTagMapping,
 	evaluator ExpressionEvaluator,
 	evalCtx *ExpressionEvalContext,
@@ -173,7 +205,7 @@ func (me *Mapper) ResolveTagMappings(
 			)
 			if err != nil {
 				errs = append(errs,
-					newCelEvaluationError("failed to evaluate OtelTagMapping source %q: %v", m.Source.Expression, err))
+					newCelEvaluationError("failed to evaluate %s source %q: %v", kind, m.Source.Expression, err))
 				continue
 			}
 			tags[m.Target] = val
@@ -184,7 +216,7 @@ func (me *Mapper) ResolveTagMappings(
 		resolvedMap, err := evaluator.EvalMapExpression(m.Source, evalCtx)
 		if err != nil {
 			errs = append(errs,
-				newCelEvaluationError("failed to evaluate OtelTagMapping source %q: %v", m.Source.Expression, err))
+				newCelEvaluationError("failed to evaluate %s source %q: %v", kind, m.Source.Expression, err))
 			continue
 		}
 
@@ -192,7 +224,7 @@ func (me *Mapper) ResolveTagMappings(
 		if !ok {
 			re, err = regexp.Compile(*m.Pattern)
 			if err != nil {
-				errs = append(errs, fmt.Errorf("invalid OtelTagMapping regex pattern %q: %w", *m.Pattern, err))
+				errs = append(errs, fmt.Errorf("invalid %s regex pattern %q: %w", kind, *m.Pattern, err))
 				continue
 			}
 			me.regexCache.Add(*m.Pattern, re)
@@ -216,8 +248,8 @@ func (me *Mapper) ResolveTagMappings(
 				errs = append(
 					errs,
 					newCelEvaluationError(
-						"value for key %q in OtelTagMapping source %q is not a string: %v",
-						key, m.Source.Expression, stringifyErr,
+						"value for key %q in %s source %q is not a string: %v",
+						key, kind, m.Source.Expression, stringifyErr,
 					),
 				)
 				continue

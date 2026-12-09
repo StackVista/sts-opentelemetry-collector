@@ -108,6 +108,86 @@ func TestMappingSpan_MapComponent(t *testing.T) {
 			expectErr: nil,
 		},
 		{
+			name: "property mappings are emitted as properties, not tags",
+			mapping: &settingsproto.OtelComponentMapping{
+				Output: settingsproto.OtelComponentMappingOutput{
+					Identifier: strExpr(`resource.attributes["service.name"]`),
+					Name:       strExpr("resource.attributes['service.name']"),
+					TypeName:   strExpr("'service'"),
+					Optional: &settingsproto.OtelComponentMappingFieldMapping{
+						Properties: &[]settingsproto.OtelPropertyMapping{
+							{
+								Source: anyExpr("span.attributes['priority']"),
+								Target: "kind",
+							},
+							{
+								Source: anyExpr(`span.attributes["non-existing-attr"]`),
+								Target: "missing",
+							},
+						},
+					},
+					Required: &settingsproto.OtelComponentMappingFieldMapping{
+						Tags: &[]settingsproto.OtelTagMapping{
+							{
+								Source: anyExpr("span.attributes['priority']"),
+								Target: "priority",
+							},
+						},
+						Properties: &[]settingsproto.OtelPropertyMapping{
+							{
+								Source: anyExpr("span.attributes['kind']"),
+								Target: "kind",
+							},
+							{
+								Source:  anyExpr("resource.attributes"),
+								Pattern: ptr(`^service\.(.*)$`),
+								Target:  "service_${1}",
+							},
+						},
+					},
+				},
+			},
+			evalContext: spanEvalContext,
+			vars:        map[string]any{},
+			want: &topostreamv1.TopologyStreamComponent{
+				ExternalId:  "billing",
+				Identifiers: []string{"billing"},
+				Name:        "billing",
+				TypeName:    "service",
+				Tags:        []string{"priority:urgent"},
+				Properties: map[string]string{
+					"kind":              "licence",
+					"service_name":      "billing",
+					"service_namespace": "billing-ns",
+				},
+			},
+			expectErr: nil,
+		},
+		{
+			name: "invalid required property mapping produces an error",
+			mapping: &settingsproto.OtelComponentMapping{
+				Output: settingsproto.OtelComponentMappingOutput{
+					Identifier: strExpr(`resource.attributes["service.name"]`),
+					Name:       strExpr("resource.attributes['service.name']"),
+					TypeName:   strExpr("'service'"),
+					Required: &settingsproto.OtelComponentMappingFieldMapping{
+						Properties: &[]settingsproto.OtelPropertyMapping{
+							{
+								Source: anyExpr(`span.attributes["non-existing-attr"]`),
+								Target: "missing",
+							},
+						},
+					},
+				},
+			},
+			evalContext: spanEvalContext,
+			vars:        map[string]any{},
+			want:        nil,
+			expectErr: []error{
+				errors.New(`properties: failed to evaluate OtelPropertyMapping source "span.attributes[\"non-existing-attr\"]": no such key: non-existing-attr`),
+			},
+		},
+		{
 			name: "valid mapping with minimal set of properties",
 			mapping: &settingsproto.OtelComponentMapping{
 				Output: settingsproto.OtelComponentMappingOutput{
