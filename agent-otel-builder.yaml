@@ -66,6 +66,8 @@ processors:
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/cumulativetodeltaprocessor v0.166.0
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/deltatorateprocessor v0.166.0
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/groupbyattrsprocessor v0.166.0
+  - gomod: github.com/stackvista/sts-opentelemetry-collector/processor/k8simageidprocessor v0.0.0
+    path: ./processor/k8simageidprocessor
 
 replaces:
   - github.com/stackvista/sts-opentelemetry-collector/common => ../common
