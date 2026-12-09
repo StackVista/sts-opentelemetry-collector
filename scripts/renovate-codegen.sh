@@ -8,7 +8,8 @@ outputs=(
   go.work.sum
 )
 builder_image=$(sed -n 's/^FROM --platform=$BUILDPLATFORM \([^ ]*\) AS builder$/\1/p' Dockerfile)
-toolchain=$(sed -n 's/^ENV GOTOOLCHAIN=\(go[0-9.]*\)$/\1/p' Dockerfile)
+toolchain=$(sed -n 's/^ENV GOTOOLCHAIN=\(go[0-9][0-9.]*\)$/\1/p' Dockerfile)
+: "${builder_image:?Dockerfile builder stage not found}" "${toolchain:?Dockerfile GOTOOLCHAIN pin not found}"
 name="renovate-codegen-$$"
 trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
 
