@@ -15,6 +15,7 @@ use (
 	./extension/stslogsagentextension
 	./extension/settingsproviderextension
 	./processor/stsusageprocessor
+	./receiver/filenrreceiver
 	./receiver/k8sresourcereceiver
 	./receiver/kubeletpodspecreceiver
 	./receiver/stsksmreceiver

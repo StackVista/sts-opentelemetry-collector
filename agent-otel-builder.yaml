@@ -43,6 +43,8 @@ receivers:
     path: ./receiver/stsksmreceiver
   - gomod: github.com/stackvista/sts-opentelemetry-collector/receiver/kubeletpodspecreceiver v0.0.0
     path: ./receiver/kubeletpodspecreceiver
+  - gomod: github.com/stackvista/sts-opentelemetry-collector/receiver/filenrreceiver v0.0.0
+    path: ./receiver/filenrreceiver
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/k8sobjectsreceiver v0.166.0
 
 extensions:
