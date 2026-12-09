@@ -70,7 +70,7 @@ func (h *MappingHandler[T]) HandleVisitLevel(
 }
 
 // HandleTerminalVisit doesn't return a VisitResult.
-// DELETE is only valid for the LOGS signal; for other signals it is silently ignored.
+// Individual DELETE requires LOGS; an explicit set can be cleared from any signal.
 func (h *MappingHandler[T]) HandleTerminalVisit(
 	ctx context.Context,
 	evalCtx *ExpressionEvalContext,
@@ -91,7 +91,8 @@ func (h *MappingHandler[T]) HandleTerminalVisit(
 	case ActionCreate, ActionReplace:
 		h.ExecuteMappingFunc(ctx, evalCtx, act)
 	case ActionDelete:
-		if h.MappingCtx.BaseCtx.Signal == settingsproto.LOGS {
+		setID, _ := topologySetConfig(any(h.MappingCtx.Mapping))
+		if h.MappingCtx.BaseCtx.Signal == settingsproto.LOGS || setID != nil {
 			h.ExecuteMappingFunc(ctx, evalCtx, act)
 		}
 	case ActionContinue:
@@ -193,6 +194,10 @@ func (v *MappingContext[T]) ExecuteMapping(
 	evalCtx *ExpressionEvalContext,
 	action Action,
 ) {
+	if setID, _ := topologySetConfig(any(v.Mapping)); setID != nil && action != ActionContinue {
+		v.handleTopologySet(ctx, evalCtx, action)
+		return
+	}
 	switch action {
 	case ActionReplace:
 		switch mapping := any(v.Mapping).(type) {
@@ -217,7 +222,11 @@ func (v *MappingContext[T]) ExecuteMapping(
 
 		switch mapping := any(v.Mapping).(type) {
 		case settingsproto.OtelComponentMapping:
-			v.handleComponent(ctx, evalCtx, mapping)
+			if mapping.IterateOver != nil {
+				v.handleComponentBatch(ctx, evalCtx, mapping, false)
+			} else {
+				v.handleComponent(ctx, evalCtx, mapping)
+			}
 		case settingsproto.OtelRelationMapping:
 			v.handleRelation(ctx, evalCtx, mapping)
 		default:
@@ -225,9 +234,17 @@ func (v *MappingContext[T]) ExecuteMapping(
 	case ActionDelete:
 		switch mapping := any(v.Mapping).(type) {
 		case settingsproto.OtelComponentMapping:
-			v.handleComponentDelete(ctx, evalCtx, mapping)
+			if mapping.IterateOver != nil {
+				v.handleComponentBatch(ctx, evalCtx, mapping, true)
+			} else {
+				v.handleComponentDelete(ctx, evalCtx, mapping)
+			}
 		case settingsproto.OtelRelationMapping:
-			v.handleRelationDelete(ctx, evalCtx, mapping)
+			if mapping.IterateOver != nil {
+				v.handleRelationBatchDelete(ctx, evalCtx, mapping)
+			} else {
+				v.handleRelationDelete(ctx, evalCtx, mapping)
+			}
 		default:
 		}
 	case ActionContinue:

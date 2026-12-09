@@ -76,9 +76,9 @@ func TestEntityEventsStackPackFixtures(t *testing.T) {
 			var relations []*topostreamv1.TopologyStreamRelation
 			var deletions []string
 			for _, result := range results {
-				if replacement := result.Message.GetTopologyStreamReplaceRelationsData(); replacement != nil {
+				if replacement := result.Message.GetTopologyStreamReplaceTopologySetData(); replacement != nil {
 					require.Equal(t, "demo-observer", replacement.Publisher)
-					require.NotEmpty(t, replacement.SourceIdentifier)
+					require.NotEmpty(t, replacement.SetId)
 					require.EqualValues(t, 900000, replacement.ExpiryIntervalMs)
 					relations = append(relations, replacement.Relations...)
 					continue
@@ -197,8 +197,10 @@ func loadExperimentMapping(t *testing.T, directory, relative string, mapping any
 	output, ok := node["output"].(map[string]any)
 	require.True(t, ok)
 	wrapOutput(output)
-	if collection, ok := node["iterateOver"]; ok {
-		node["iterateOver"] = wrap(collection)
+	for _, field := range []string{"iterateOver", "setId"} {
+		if expression, ok := node[field]; ok {
+			node[field] = wrap(expression)
+		}
 	}
 	node["id"] = node["identifier"]
 	node["expireAfterMs"] = node["expireAfter"]

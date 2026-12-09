@@ -1627,11 +1627,21 @@ type OtelComponentMapping struct {
 	Identifier string    `json:"identifier"`
 
 	// Input Combines input signals and conditional resource/scope/metric/span mappings.
-	Input  OtelInput                  `json:"input"`
-	Name   string                     `json:"name"`
-	Output OtelComponentMappingOutput `json:"output"`
-	Rank   OtelComponentMappingRank   `json:"rank"`
-	Shard  Shard                      `json:"shard"`
+	Input OtelInput `json:"input"`
+
+	// IterateOver An expression that can produce any type.
+	// Variables use it to store any type of value. For example, to store a boolean in a variable named  `inTestNamespace` assign
+	// it the expression `resource.attributes['service.namespace'] == 'test'`. The variable can now be used directly in the conditions like this: `vars.inTestNamespace`.
+	IterateOver *OtelAnyExpression         `json:"iterateOver,omitempty"`
+	Name        string                     `json:"name"`
+	Output      OtelComponentMappingOutput `json:"output"`
+	Rank        OtelComponentMappingRank   `json:"rank"`
+
+	// SetId An expression that must produce a string. It must be one of these formats:
+	//   - A plain string, for example `"this is a plain string"`
+	//   - A cel expression that must return a string, for example: `resource.attributes['service.namespace']`
+	SetId *OtelStringExpression `json:"setId,omitempty"`
+	Shard Shard                 `json:"shard"`
 
 	// Type The combination of type+id is a unique identification for a setting
 	Type OtelComponentMappingType `json:"type"`
@@ -1858,7 +1868,12 @@ type OtelRelationMapping struct {
 	IterateOver *OtelAnyExpression        `json:"iterateOver,omitempty"`
 	Name        string                    `json:"name"`
 	Output      OtelRelationMappingOutput `json:"output"`
-	Shard       Shard                     `json:"shard"`
+
+	// SetId An expression that must produce a string. It must be one of these formats:
+	//   - A plain string, for example `"this is a plain string"`
+	//   - A cel expression that must return a string, for example: `resource.attributes['service.namespace']`
+	SetId *OtelStringExpression `json:"setId,omitempty"`
+	Shard Shard                 `json:"shard"`
 
 	// Type The combination of type+id is a unique identification for a setting
 	Type OtelRelationMappingType `json:"type"`

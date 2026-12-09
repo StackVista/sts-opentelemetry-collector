@@ -37,6 +37,8 @@ var ExpectedComponentMappingFields = struct {
 }{
 	// Top-level fields of OtelComponentMapping that are walked
 	TopLevelWalked: []string{
+		"SetId",
+		"IterateOver",
 		"Vars",
 		"Output",
 	},
@@ -81,6 +83,7 @@ var ExpectedRelationMappingFields = struct {
 }{
 	// Top-level fields of OtelRelationMapping that are walked
 	TopLevelWalked: []string{
+		"SetId",
 		"IterateOver",
 		"Vars",
 		"Output",

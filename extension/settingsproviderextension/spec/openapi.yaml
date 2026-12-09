@@ -1182,6 +1182,12 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/OtelVariableMapping"
+            iterateOver:
+              $ref: "#/components/schemas/OtelAnyExpression"
+              description: Optional list expression. Evaluate outputs once per item.
+            setId:
+              $ref: "#/components/schemas/OtelStringExpression"
+              description: Optional set identity evaluated once per record, without item. With this field, use REPLACE for complete membership or DELETE to clear the set.
             expireAfterMs:
               type: integer
               format: int64
@@ -1232,6 +1238,9 @@ components:
             iterateOver:
               $ref: "#/components/schemas/OtelAnyExpression"
               description: Optional collection expression. Evaluate relation outputs for each item in the resulting list.
+            setId:
+              $ref: "#/components/schemas/OtelStringExpression"
+              description: Optional set identity evaluated once per record, without item. With this field, use REPLACE for complete membership or DELETE to clear the set.
             expireAfterMs:
               type: integer
               format: int64

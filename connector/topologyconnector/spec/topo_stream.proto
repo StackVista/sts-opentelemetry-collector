@@ -161,6 +161,18 @@ message TopologyStreamReplaceRelationsData {
 }
 
 
+// Complete membership for one mapping/publisher/set. Empty membership clears the set.
+// Each contribution ID must be scoped to this set; component identifiers remain global.
+message TopologyStreamReplaceTopologySetData {
+  int64 expiry_interval_ms = 1;
+  string publisher = 2;
+  string set_id = 3;
+  repeated TopologyStreamComponent components = 4;
+  repeated TopologyStreamRelation relations = 5;
+  double specificity = 6;
+}
+
+
 /**
 == Possible Messages
 
@@ -185,5 +197,6 @@ message TopologyStreamMessage {
     TopologyStreamRepeatElementsData topology_stream_repeat_elements_data = 4;
     TopologyStreamRemove topology_stream_remove = 5;
     TopologyStreamReplaceRelationsData topology_stream_replace_relations_data = 6;
+    TopologyStreamReplaceTopologySetData topology_stream_replace_topology_set_data = 7;
   }
 }
