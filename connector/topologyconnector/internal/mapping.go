@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/google/cel-go/common/types"
+	"github.com/google/cel-go/common/types/ref"
 	topostreamv1 "github.com/stackvista/sts-opentelemetry-collector/connector/topologyconnector/generated/topostream/topo_stream.v1"
 	"github.com/stackvista/sts-opentelemetry-collector/connector/topologyconnector/metrics"
 	"github.com/stackvista/sts-opentelemetry-collector/extension/settingsproviderextension/generated/settingsproto"
@@ -336,8 +337,46 @@ func toStructValue(val interface{}) *structpb.Struct {
 	return result
 }
 
-func stringifyTagValue(value interface{}) (string, error) {
+// toNativeValue unwraps CEL values, such as lists and maps built in an expression, into Go values.
+func toNativeValue(value interface{}) interface{} {
 	switch v := value.(type) {
+	case ref.Val:
+		inner := v.Value()
+		if _, stillVal := inner.(ref.Val); stillVal {
+			return inner
+		}
+		return toNativeValue(inner)
+	case []ref.Val:
+		out := make([]interface{}, len(v))
+		for i, elem := range v {
+			out[i] = toNativeValue(elem)
+		}
+		return out
+	case []interface{}:
+		out := make([]interface{}, len(v))
+		for i, elem := range v {
+			out[i] = toNativeValue(elem)
+		}
+		return out
+	case map[ref.Val]ref.Val:
+		out := make(map[string]interface{}, len(v))
+		for key, elem := range v {
+			out[fmt.Sprint(toNativeValue(key))] = toNativeValue(elem)
+		}
+		return out
+	case map[string]interface{}:
+		out := make(map[string]interface{}, len(v))
+		for key, elem := range v {
+			out[key] = toNativeValue(elem)
+		}
+		return out
+	default:
+		return value
+	}
+}
+
+func stringifyTagValue(value interface{}) (string, error) {
+	switch v := toNativeValue(value).(type) {
 	case string:
 		return v, nil
 	case fmt.Stringer:

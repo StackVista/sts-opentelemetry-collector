@@ -598,6 +598,41 @@ func TestResolveTagMappings(t *testing.T) {
 	}
 }
 
+func TestResolveTagMappings_ComputedCollections(t *testing.T) {
+	eval, _ := NewCELEvaluator(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
+	baseCtx := NewSpanEvalContext(
+		NewSpan("name", "client", "ok", "", map[string]any{}),
+		NewScope("name", "version", map[string]any{}),
+		NewResource(map[string]any{"service.name": "billing", "replicas": int64(3)}),
+	)
+	vars, varErrs := EvalVariables(eval, baseCtx, &[]settingsproto.OtelVariableMapping{
+		{Name: "list", Value: anyExpr(`["a", resource.attributes["service.name"]]`)},
+		{Name: "map", Value: anyExpr(`{"service": resource.attributes["service.name"], "nested": {"n": 1}}`)},
+		{Name: "bag", Value: anyExpr(`{"computed.list": [1, 2], "computed.map": {"k": true}}`)},
+	})
+	require.Empty(t, varErrs)
+	ctx := baseCtx.CloneWithVariables(vars)
+
+	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
+	got, errs := mapper.ResolveTagMappings([]settingsproto.OtelTagMapping{
+		{Source: anyExpr(`["x", resource.attributes["replicas"]]`), Target: "list"},
+		{Source: anyExpr(`{"replicas": resource.attributes["replicas"]}`), Target: "map"},
+		{Source: anyExpr(`vars.list`), Target: "var.list"},
+		{Source: anyExpr(`vars.map`), Target: "var.map"},
+		{Source: anyExpr(`vars.bag`), Pattern: ptr(`computed\.(.*)`), Target: "bag.${1}"},
+	}, eval, ctx)
+
+	require.Empty(t, errs)
+	assert.Equal(t, map[string]string{
+		"list":     "x 3",
+		"map":      `{"replicas":3}`,
+		"var.list": "a billing",
+		"var.map":  `{"nested":{"n":1},"service":"billing"}`,
+		"bag.list": "1 2",
+		"bag.map":  `{"k":true}`,
+	}, got)
+}
+
 func TestMapping_MapRelation(t *testing.T) {
 	spanEvalContext := &ExpressionEvalContext{
 		Span: NewSpan("name", "client", "ok", "", map[string]any{
