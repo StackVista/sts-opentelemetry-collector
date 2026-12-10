@@ -1,7 +1,10 @@
 openapi: 3.0.3
 info:
-  description: Protocol for distributing settings between different SUSE Observability services
-  version: 0.0.1
+  description: |
+    Protocol for distributing settings between different SUSE Observability services.
+
+    **Internal protocol: not supported and subject to change without notice.** StackPack settings files are not parsed with these schemas; their documented format is described in the [SUSE Observability documentation](https://documentation.suse.com/cloudnative/suse-observability/latest/en/classic.html).
+  version: 0.0.1-internal
   title: SUSE Observability Settings protocol
   license:
     name: "Apache 2.0"
@@ -20,6 +23,7 @@ paths: {}
 components:
   schemas:
     SettingsProtocol:
+      x-stability: internal
       properties:
         type:
           type: string
@@ -34,6 +38,7 @@ components:
         - id
 
     SettingsSnapshotStart:
+      x-stability: internal
       type: object
       properties:
         type:
@@ -50,6 +55,7 @@ components:
         - settingType
 
     SettingsSnapshotStop:
+      x-stability: internal
       type: object
       properties:
         type:
@@ -63,6 +69,7 @@ components:
         - id
 
     SettingsEnvelope:
+      x-stability: internal
       type: object
       properties:
         type:
@@ -81,6 +88,7 @@ components:
     # Base types
 
     SettingType:
+      x-stability: internal
       type: string
       enum:
         - NotificationConfiguration
@@ -101,8 +109,10 @@ components:
         - Domain
         - MainMenuGroup
         - ViewType
+        - SilencingRule
 
     Setting:
+      x-stability: internal
       type: object
       properties:
         type:
@@ -123,6 +133,7 @@ components:
         - $ref: "#/components/schemas/Domain"
         - $ref: "#/components/schemas/MainMenuGroup"
         - $ref: "#/components/schemas/ViewType"
+        - $ref: "#/components/schemas/SilencingRule"
       discriminator:
         propertyName: type
       required:
@@ -132,14 +143,17 @@ components:
         - createdTimeStamp
 
     Shard:
+      x-stability: internal
       type: integer
       format: int32
 
     SettingId:
+      x-stability: internal
       type: string
       description: A Setting is uniquely identified by the combination of type+id
 
     SettingBase:
+      x-stability: internal
       type: object
       properties:
         id:
@@ -157,6 +171,7 @@ components:
 
     # Notification configurations
     NotificationConfiguration:
+      x-stability: internal
       allOf:
         - $ref: "#/components/schemas/SettingBase"
         - type: object
@@ -172,6 +187,8 @@ components:
               type: string
             notifyOnHealthStates:
               $ref: "#/components/schemas/NotifyOnOptions"
+            notifyOnSilencing:
+              type: boolean
             notifyMonitors:
               type: array
               items:
@@ -203,6 +220,7 @@ components:
             - type
             - name
             - notifyOnHealthStates
+            - notifyOnSilencing
             - notifyMonitors
             - notifyMonitorTags
             - componentTypes
@@ -211,6 +229,7 @@ components:
             - channelIds
 
     NotificationChannelId:
+      x-stability: internal
       type: object
       oneOf:
         - $ref: "#/components/schemas/SlackNotificationChannelId"
@@ -224,6 +243,7 @@ components:
         - type
 
     SlackNotificationChannelId:
+      x-stability: internal
       type: object
       properties:
         id:
@@ -236,6 +256,7 @@ components:
         - type
 
     WebhookNotificationChannelId:
+      x-stability: internal
       type: object
       properties:
         id:
@@ -248,6 +269,7 @@ components:
         - type
 
     OpsgenieNotificationChannelId:
+      x-stability: internal
       type: object
       properties:
         id:
@@ -260,6 +282,7 @@ components:
         - type
 
     TeamsNotificationChannelId:
+      x-stability: internal
       type: object
       properties:
         id:
@@ -272,6 +295,7 @@ components:
         - type
 
     EmailNotificationChannelId:
+      x-stability: internal
       type: object
       properties:
         id:
@@ -284,6 +308,7 @@ components:
         - type
 
     NotificationChannelType:
+      x-stability: internal
       type: string
       enum:
         - EmailNotificationChannel
@@ -293,6 +318,7 @@ components:
         - WebhookNotificationChannel
 
     NotificationChannel:
+      x-stability: internal
       type: object
       oneOf:
         - $ref: "#/components/schemas/EmailNotificationChannel"
@@ -306,6 +332,7 @@ components:
         - type
 
     EmailNotificationChannel:
+      x-stability: internal
       allOf:
         - $ref: "#/components/schemas/SettingBase"
         - type: object
@@ -334,6 +361,7 @@ components:
             - to
             - cc
     OpsgenieNotificationChannel:
+      x-stability: internal
       allOf:
         - $ref: "#/components/schemas/SettingBase"
         - type: object
@@ -365,10 +393,12 @@ components:
             - priority
 
     OpsgenieRegion:
+      x-stability: internal
       type: string
       enum: [EU, US]
 
     OpsgenieResponder:
+      x-stability: internal
       type: object
       properties:
         responder:
@@ -380,6 +410,7 @@ components:
         - responderType
 
     OpsgenieResponderType:
+      x-stability: internal
       type: string
       enum:
         - TEAM
@@ -388,10 +419,12 @@ components:
         - ESCALATION
 
     OpsgeniePriority:
+      x-stability: internal
       type: string
       enum: [P1, P2, P3, P4, P5]
 
     SlackNotificationChannel:
+      x-stability: internal
       allOf:
         - $ref: "#/components/schemas/SettingBase"
         - type: object
@@ -419,6 +452,7 @@ components:
             - slackWorkspace
 
     TeamsNotificationChannel:
+      x-stability: internal
       allOf:
         - $ref: "#/components/schemas/SettingBase"
         - type: object
@@ -439,6 +473,7 @@ components:
             - url
 
     WebhookNotificationChannel:
+      x-stability: internal
       allOf:
         - $ref: "#/components/schemas/SettingBase"
         - type: object
@@ -471,6 +506,7 @@ components:
 
     # Synchronization
     Sync:
+      x-stability: internal
       allOf:
         - $ref: "#/components/schemas/SettingBase"
         - type: object
@@ -523,6 +559,7 @@ components:
             - autoExpireElements
             - expireElementsAfterMs
     SyncAction:
+      x-stability: internal
       properties:
         actionType:
           type: string
@@ -537,6 +574,7 @@ components:
         - actionType
 
     SyncActionCreate:
+      x-stability: internal
       oneOf:
         - $ref: "#/components/schemas/SyncActionCreateComponent"
         - $ref: "#/components/schemas/SyncActionCreateRelation"
@@ -544,18 +582,21 @@ components:
         propertyName: actionType
 
     SyncActionComponent:
+      x-stability: internal
       oneOf:
         - $ref: "#/components/schemas/SyncActionCreateComponent"
         - $ref: "#/components/schemas/SyncActionCreateOnMerge"
       discriminator:
         propertyName: actionType
     SyncActionRelation:
+      x-stability: internal
       oneOf:
         - $ref: "#/components/schemas/SyncActionCreateRelation"
         - $ref: "#/components/schemas/SyncActionCreateOnMerge"
       discriminator:
         propertyName: actionType
     SyncActionCreateComponent:
+      x-stability: internal
       type: object
       properties:
         actionType:
@@ -575,6 +616,7 @@ components:
         - templateFunction
         - mergeStrategy
     SyncActionCreateRelation:
+      x-stability: internal
       type: object
       properties:
         actionType:
@@ -594,6 +636,7 @@ components:
         - templateFunction
         - mergeStrategy
     SyncActionCreateOnMerge:
+      x-stability: internal
       type: object
       properties:
         actionType:
@@ -607,6 +650,7 @@ components:
 
     # Monitors and External Monitors
     Monitor:
+      x-stability: internal
       allOf:
         - $ref: "#/components/schemas/SettingBase"
         - type: object
@@ -635,6 +679,10 @@ components:
               $ref: "#/components/schemas/MonitorStatus"
             dummy:
               type: boolean
+            lastUpdateTimestamp:
+              type: integer
+              format: int64
+              description: The timestamp of when the monitor was last updated. Identifies the version of the monitor definition.
           required:
             - type
             - name
@@ -644,6 +692,7 @@ components:
             - status
 
     ExternalMonitor:
+      x-stability: internal
       allOf:
         - $ref: "#/components/schemas/SettingBase"
         - type: object
@@ -673,6 +722,7 @@ components:
             - tags
 
     MonitorPresentation:
+      x-stability: internal
       type: object
       oneOf:
         - $ref: "#/components/schemas/Monitor"
@@ -683,6 +733,7 @@ components:
         - type
 
     MonitorPresentationId:
+      x-stability: internal
       oneOf:
         - $ref: "#/components/schemas/MonitorId"
         - $ref: "#/components/schemas/ExternalMonitorId"
@@ -690,6 +741,7 @@ components:
         propertyName: type
 
     MonitorId:
+      x-stability: internal
       type: object
       properties:
         type:
@@ -701,6 +753,7 @@ components:
         - type
         - id
     ExternalMonitorId:
+      x-stability: internal
       type: object
       properties:
         type:
@@ -713,12 +766,14 @@ components:
         - id
 
     FunctionCall:
+      x-stability: internal
       oneOf:
         - $ref: "#/components/schemas/MonitorFunctionCall"
       discriminator:
         propertyName: type
 
     MonitorFunctionCall:
+      x-stability: internal
       type: object
       properties:
         body:
@@ -736,6 +791,7 @@ components:
         - type
 
     FunctionBody:
+      x-stability: internal
       properties:
         functionType:
           type: string
@@ -752,12 +808,14 @@ components:
         - functionType
 
     MonitorFunctionBody:
+      x-stability: internal
       oneOf:
         - $ref: "#/components/schemas/NativeFunctionBody"
         - $ref: "#/components/schemas/GroovyFunctionBody"
       discriminator:
         propertyName: functionType
     IdExtractorFunctionBody:
+      x-stability: internal
       oneOf:
         - $ref: "#/components/schemas/NativeFunctionBody"
         - $ref: "#/components/schemas/GroovyFunctionBody"
@@ -765,6 +823,7 @@ components:
         propertyName: functionType
 
     Argument:
+      x-stability: internal
       properties:
         argumentType:
           type: string
@@ -776,6 +835,7 @@ components:
         - argumentType
 
     MonitorArgument:
+      x-stability: internal
       oneOf:
         - $ref: "#/components/schemas/ArgumentBoolean"
         - $ref: "#/components/schemas/ArgumentDouble"
@@ -787,11 +847,14 @@ components:
         - $ref: "#/components/schemas/ArgumentFailingHealthState"
         - $ref: "#/components/schemas/ArgumentTopologyQuery"
         - $ref: "#/components/schemas/ArgumentTopologyPromQLMetric"
+        - $ref: "#/components/schemas/ArgumentCelExpression"
+        - $ref: "#/components/schemas/ArgumentCelBindings"
       discriminator:
         propertyName: argumentType
 
     # Queryview
     QueryView:
+      x-stability: internal
       allOf:
         - $ref: "#/components/schemas/SettingBase"
         - type: object
@@ -852,25 +915,32 @@ components:
 
     # Supporting types
     NotificationConfigurationStatus:
+      x-stability: internal
       type: string
       enum: [ENABLED, DISABLED]
     NotifyOnOptions:
+      x-stability: internal
       type: string
       enum: [CRITICAL, DEVIATING_AND_CRITICAL]
     MergeStrategy:
+      x-stability: internal
       type: string
       enum: [UseTheirs, MergePreferTheirs, MergePreferMine, UseMine]
     MonitorStatus:
+      x-stability: internal
       type: string
       enum: [ENABLED, DISABLED]
     ComparatorWithoutEquality:
+      x-stability: internal
       type: string
       enum: [LT, LTE, GTE, GT]
     FailingHealthState:
+      x-stability: internal
       type: string
       enum: [CRITICAL, DEVIATING, UNKNOWN]
 
     NativeFunctionBody:
+      x-stability: internal
       type: object
       properties:
         functionType:
@@ -885,6 +955,7 @@ components:
         - name
         - functionRef
     GroovyFunctionBody:
+      x-stability: internal
       type: object
       properties:
         functionType:
@@ -899,6 +970,7 @@ components:
         - name
         - functionBody
     HandlebarsFunctionBody:
+      x-stability: internal
       type: object
       properties:
         functionType:
@@ -914,6 +986,7 @@ components:
         - functionBody
 
     ArgumentBoolean:
+      x-stability: internal
       type: object
       properties:
         argumentType:
@@ -925,6 +998,7 @@ components:
         - argumentType
         - value
     ArgumentDouble:
+      x-stability: internal
       type: object
       properties:
         argumentType:
@@ -937,6 +1011,7 @@ components:
         - argumentType
         - value
     ArgumentLong:
+      x-stability: internal
       type: object
       properties:
         argumentType:
@@ -949,6 +1024,7 @@ components:
         - argumentType
         - value
     ArgumentString:
+      x-stability: internal
       type: object
       properties:
         argumentType:
@@ -960,6 +1036,7 @@ components:
         - argumentType
         - value
     ArgumentTimeWindow:
+      x-stability: internal
       type: object
       properties:
         argumentType:
@@ -972,6 +1049,7 @@ components:
         - argumentType
         - valueMs
     ArgumentPromQLMetric:
+      x-stability: internal
       type: object
       properties:
         argumentType:
@@ -989,6 +1067,7 @@ components:
         - unit
         - aliasTemplate
     ArgumentComparatorWithoutEquality:
+      x-stability: internal
       type: object
       properties:
         argumentType:
@@ -1000,6 +1079,7 @@ components:
         - argumentType
         - value
     ArgumentFailingHealthState:
+      x-stability: internal
       type: object
       properties:
         argumentType:
@@ -1011,6 +1091,7 @@ components:
         - argumentType
         - value
     ArgumentTopologyQuery:
+      x-stability: internal
       type: object
       properties:
         argumentType:
@@ -1021,7 +1102,34 @@ components:
       required:
         - argumentType
         - value
+    ArgumentCelExpression:
+      x-stability: internal
+      type: object
+      properties:
+        argumentType:
+          type: string
+          enum: [ArgumentCelExpression]
+        value:
+          type: string
+      required:
+        - argumentType
+        - value
+    ArgumentCelBindings:
+      x-stability: internal
+      type: object
+      properties:
+        argumentType:
+          type: string
+          enum: [ArgumentCelBindings]
+        value:
+          type: object
+          additionalProperties:
+            type: string
+      required:
+        - argumentType
+        - value
     ArgumentTopologyPromQLMetric:
+      x-stability: internal
       type: object
       properties:
         argumentType:
@@ -1045,6 +1153,7 @@ components:
     # OTel topology synchronization
 
     OtelMapping:
+      x-stability: internal
       oneOf:
         - $ref: "#/components/schemas/OtelComponentMapping"
         - $ref: "#/components/schemas/OtelRelationMapping"
@@ -1052,6 +1161,7 @@ components:
         propertyName: type
 
     OtelComponentMapping:
+      x-stability: internal
       allOf:
         - $ref: "#/components/schemas/SettingBase"
         - type: object
@@ -1072,6 +1182,12 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/OtelVariableMapping"
+            iterateOver:
+              $ref: "#/components/schemas/OtelAnyExpression"
+              description: Optional list expression. Evaluate outputs once per item.
+            setId:
+              $ref: "#/components/schemas/OtelStringExpression"
+              description: Optional set identity evaluated once per record, without item. With this field, use REPLACE for complete membership or DELETE to clear the set.
             expireAfterMs:
               type: integer
               format: int64
@@ -1087,6 +1203,7 @@ components:
             - rank
 
     OtelComponentMappingRank:
+      x-stability: internal
       type: object
       properties:
         specificity:
@@ -1097,6 +1214,7 @@ components:
         - specificity
 
     OtelRelationMapping:
+      x-stability: internal
       allOf:
         - $ref: "#/components/schemas/SettingBase"
         - type: object
@@ -1117,6 +1235,12 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/OtelVariableMapping"
+            iterateOver:
+              $ref: "#/components/schemas/OtelAnyExpression"
+              description: Optional collection expression. Evaluate relation outputs for each item in the resulting list.
+            setId:
+              $ref: "#/components/schemas/OtelStringExpression"
+              description: Optional set identity evaluated once per record, without item. With this field, use REPLACE for complete membership or DELETE to clear the set.
             expireAfterMs:
               type: integer
               format: int64
@@ -1129,6 +1253,7 @@ components:
             - expireAfterMs
 
     OtelInput:
+      x-stability: internal
       type: object
       description: Combines input signals and conditional resource/scope/metric/span mappings.
       properties:
@@ -1141,6 +1266,7 @@ components:
         - resource
 
     OtelInputResource:
+      x-stability: internal
       type: object
       description: |-
         Defines the conditional mapping at the resource level.
@@ -1158,6 +1284,7 @@ components:
           $ref: "#/components/schemas/OtelInputScope"
 
     OtelInputScope:
+      x-stability: internal
       type: object
       description: |-
         Defines conditional mapping at the resource -> scope level.
@@ -1179,6 +1306,7 @@ components:
           $ref: "#/components/schemas/OtelInputLog"
 
     OtelInputMetric:
+      x-stability: internal
       type: object
       description: |-
         Defines conditional mapping at the resource -> scope -> metric level.
@@ -1196,6 +1324,7 @@ components:
           $ref: "#/components/schemas/OtelInputDatapoint"
 
     OtelInputDatapoint:
+      x-stability: internal
       type: object
       description: |-
         Defines conditional mapping at the resource -> scope -> metric -> datapoint level.
@@ -1211,6 +1340,7 @@ components:
             If omitted, defaults to `CONTINUE`.
 
     OtelInputSpan:
+      x-stability: internal
       type: object
       description: |-
         Defines conditional mapping at the resource -> scope -> span level.
@@ -1226,6 +1356,7 @@ components:
             If omitted, defaults to `CONTINUE`.
 
     OtelInputLog:
+      x-stability: internal
       type: object
       description: |-
         Defines conditional mapping at the resource -> scope -> log level.
@@ -1243,6 +1374,7 @@ components:
             If omitted, defaults to `CONTINUE`.
 
     OtelComponentMappingOutput:
+      x-stability: internal
       type: object
       properties:
         identifier:
@@ -1261,6 +1393,7 @@ components:
         - typeName
 
     OtelTagMapping:
+      x-stability: internal
       type: object
       description: Defines how a tag should be mapped from an input source to an output target, optionally using a regex pattern.
       properties:
@@ -1278,6 +1411,7 @@ components:
         - target
 
     OtelComponentMappingFieldMapping:
+      x-stability: internal
       type: object
       properties:
         additionalIdentifiers:
@@ -1304,6 +1438,7 @@ components:
             Note: component health state (CLEAR / DEVIATING / CRITICAL) is not derived from this field — it is determined downstream by monitors configured on the component.
 
     OtelRelationMappingOutput:
+      x-stability: internal
       type: object
       properties:
         sourceId:
@@ -1321,6 +1456,7 @@ components:
         - dependencyType
 
     OtelVariableMapping:
+      x-stability: internal
       type: object
       properties:
         name:
@@ -1332,6 +1468,7 @@ components:
         - value
 
     OtelInputSignal:
+      x-stability: internal
       type: string
       description: |-
         Signals exported by OpenTelemetry, which determine which data models and
@@ -1371,12 +1508,14 @@ components:
         - LOGS
 
     OtelInputSignalList:
+      x-stability: internal
       type: array
       items:
         $ref: '#/components/schemas/OtelInputSignal'
       minItems: 1
 
     OtelStringExpression:
+      x-stability: internal
       type: object
       description: |-
         An expression that must produce a string. It must be one of these formats:
@@ -1389,6 +1528,7 @@ components:
         - expression
 
     OtelAnyExpression:
+      x-stability: internal
       type: object
       description: |-
         An expression that can produce any type. 
@@ -1401,6 +1541,7 @@ components:
         - expression
 
     OtelBooleanExpression:
+      x-stability: internal
       type: object
       description: A Cel expression that must return a boolean
       properties:
@@ -1410,6 +1551,7 @@ components:
         - expression
 
     ComponentPresentation:
+      x-stability: internal
       allOf:
         - $ref: "#/components/schemas/SettingBase"
         - type: object
@@ -1440,6 +1582,7 @@ components:
             - definition
 
     ComponentType:
+      x-stability: internal
       allOf:
         - $ref: "#/components/schemas/SettingBase"
         - type: object
@@ -1463,6 +1606,7 @@ components:
             - name
 
     Layer:
+      x-stability: internal
       allOf:
         - $ref: "#/components/schemas/SettingBase"
         - type: object
@@ -1485,6 +1629,7 @@ components:
             - order
 
     Domain:
+      x-stability: internal
       allOf:
         - $ref: "#/components/schemas/SettingBase"
         - type: object
@@ -1507,6 +1652,7 @@ components:
             - order
 
     RelationType:
+      x-stability: internal
       allOf:
         - $ref: "#/components/schemas/SettingBase"
         - type: object
@@ -1529,6 +1675,7 @@ components:
             - dependencyType
 
     MainMenuGroup:
+      x-stability: internal
       allOf:
         - $ref: "#/components/schemas/SettingBase"
         - type: object
@@ -1553,14 +1700,24 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/MainMenuViewItem"
+            rank:
+                $ref: "#/components/schemas/MainMenuRank"
           required:
             - type
             - name
-            - defaultOpen
-            - iconbase64
-            - items
+
+    MainMenuRank:
+      x-stability: internal
+      type: object
+      properties:
+        specificity:
+          type: number
+          format: double
+      required:
+        - specificity
 
     MainMenuViewItem:
+      x-stability: internal
       properties:
         viewIdentifier:
           type: string
@@ -1568,6 +1725,7 @@ components:
         - viewIdentifier
 
     ViewType:
+      x-stability: internal
       allOf:
         - $ref: "#/components/schemas/SettingBase"
         - type: object
@@ -1599,3 +1757,65 @@ components:
             - overview
             - flags
             - filters
+
+    # Silencing rules
+    SilencingRule:
+      x-stability: internal
+      allOf:
+        - $ref: "#/components/schemas/SettingBase"
+        - type: object
+          properties:
+            type:
+              type: string
+              enum: [SilencingRule]
+              description: The combination of type+id is a unique identification for a setting
+            identifier:
+              type: string
+              description: Unique URN for this silencing rule (defaults to urn://<vertexId>). Used as a unique index in StackGraph.
+            startTimeEpochMs:
+              type: integer
+              format: int64
+            endTimeEpochMs:
+              type: integer
+              format: int64
+            note:
+              type: string
+              description: Human-readable reason for the silencing rule.
+            selector:
+              $ref: "#/components/schemas/SilencingRuleSelector"
+          required:
+            - type
+            - identifier
+            - startTimeEpochMs
+            - endTimeEpochMs
+            - note
+            - selector
+
+    SilencingRuleSelector:
+      x-stability: internal
+      type: object
+      description: Selects what to silence. Discriminated by `type` to allow future selector variants.
+      properties:
+        type:
+          type: string
+      oneOf:
+        - $ref: "#/components/schemas/MonitorCheckStateSelector"
+      discriminator:
+        propertyName: type
+      required:
+        - type
+
+    MonitorCheckStateSelector:
+      x-stability: internal
+      type: object
+      description: Selects a single monitor check state, identified by its already-resolved SyncedCheckState identifier.
+      properties:
+        type:
+          type: string
+          enum: [MonitorCheckStateSelector]
+        checkStateIdentifier:
+          type: string
+          description: The FullCheckStateId string identifying the targeted check state (see SyncedCheckState.identifier).
+      required:
+        - type
+        - checkStateIdentifier

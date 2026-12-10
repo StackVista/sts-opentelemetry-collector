@@ -37,6 +37,8 @@ var ExpectedComponentMappingFields = struct {
 }{
 	// Top-level fields of OtelComponentMapping that are walked
 	TopLevelWalked: []string{
+		"SetId",
+		"IterateOver",
 		"Vars",
 		"Output",
 	},
@@ -81,6 +83,8 @@ var ExpectedRelationMappingFields = struct {
 }{
 	// Top-level fields of OtelRelationMapping that are walked
 	TopLevelWalked: []string{
+		"SetId",
+		"IterateOver",
 		"Vars",
 		"Output",
 	},
@@ -501,3 +505,24 @@ func aExpr(s string) settingsproto.OtelAnyExpression {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func TestExpressionRefManager_RelationIterationIncludesCollection(t *testing.T) {
+	manager := topologyConnector.NewExpressionRefManager(zaptest.NewLogger(t), newTestCELEvaluator(t))
+	collection := aExpr("log.attributes['entity.relationships']")
+	mapping := settingsproto.OtelRelationMapping{
+		Identifier:  "entity-relations",
+		IterateOver: &collection,
+		Output: settingsproto.OtelRelationMappingOutput{
+			SourceId:       sExpr("resource.attributes['entity.id']"),
+			TargetId:       sExpr("item.target"),
+			TypeName:       sExpr("item.type"),
+			DependencyType: sExpr("'CONNECTION'"),
+		},
+	}
+	manager.Update([]settingsproto.OtelInputSignal{settingsproto.LOGS}, nil,
+		map[settingsproto.OtelInputSignal][]settingsproto.OtelRelationMapping{settingsproto.LOGS: {mapping}})
+	refs := manager.Current(settingsproto.LOGS, mapping.Identifier)
+	require.NotNil(t, refs)
+	require.Contains(t, refs.Log.AttributeKeys, "entity.relationships")
+	require.Contains(t, refs.Resource.AttributeKeys, "entity.id")
+}
