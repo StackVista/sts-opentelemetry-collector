@@ -108,6 +108,38 @@ func TestSettingsCache_GetConcreteSettingsByType_DeepCopy(t *testing.T) {
 	require.Equal(t, []int{1, 2, 3}, second.Values)
 }
 
+func TestSettingsCache_GetConcreteSettingsByType_KeepsMappingUnions(t *testing.T) {
+	cache := newSettingsCache(t, &mockSubscriberHub{})
+
+	type mappingSetting struct {
+		Tags       []stsSettingsModel.OtelTagMapping
+		Properties *[]stsSettingsModel.OtelPropertyMapping
+	}
+
+	settingType := stsSettingsModel.SettingType("Mappings")
+	registerConverter(settingType, func(_ stsSettingsModel.Setting) (any, error) {
+		return &mappingSetting{
+			Tags: []stsSettingsModel.OtelTagMapping{stsSettingsModel.NewValueTagMapping(stsSettingsModel.OtelAnyExpression{Expression: "'v'"}, "k")},
+			Properties: &[]stsSettingsModel.OtelPropertyMapping{
+				stsSettingsModel.NewEntriesPropertyMapping(stsSettingsModel.OtelAnyExpression{Expression: "resource.attributes"}, nil, nil),
+			},
+		}, nil
+	})
+	cache.UpdateSettingsForType(settingType, []SettingEntry{NewSettingEntry(stsSettingsModel.Setting{Type: string(settingType)})})
+
+	vals, err := cache.GetConcreteSettingsByType(settingType)
+	require.NoError(t, err)
+	got, ok := vals[0].(*mappingSetting)
+	require.True(t, ok)
+
+	tag, err := got.Tags[0].AsOtelValueMapping()
+	require.NoError(t, err)
+	require.Equal(t, "k", tag.Target)
+	kind, err := (*got.Properties)[0].Discriminator()
+	require.NoError(t, err)
+	require.Equal(t, "entries", kind)
+}
+
 func TestSettingsCache_UpdateSettingsForType_InitialUpdateTriggersNotification(t *testing.T) {
 	subscriptionService := &mockSubscriberHub{}
 	cache := newSettingsCache(t, subscriptionService)
