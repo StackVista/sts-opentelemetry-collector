@@ -1,6 +1,7 @@
 package settingsproto
 
 import (
+	"bytes"
 	"fmt"
 	"reflect"
 )
@@ -135,4 +136,14 @@ func mustSet(err error) {
 	if err != nil {
 		panic(err)
 	}
+}
+
+// DeepCopy keeps the unexported union when the settings cache copies settings with github.com/mohae/deepcopy,
+// which only copies exported fields.
+func (t OtelTagMapping) DeepCopy() interface{} {
+	return OtelTagMapping{union: bytes.Clone(t.union)}
+}
+
+func (t OtelPropertyMapping) DeepCopy() interface{} {
+	return OtelPropertyMapping{union: bytes.Clone(t.union)}
 }
