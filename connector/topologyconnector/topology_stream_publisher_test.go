@@ -2,6 +2,7 @@ package topologyconnector_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	topologyConnector "github.com/stackvista/sts-opentelemetry-collector/connector/topologyconnector"
@@ -12,6 +13,7 @@ import (
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 func dataMessage(dataSource, shardID string) internal.MessageWithKey {
@@ -121,4 +123,34 @@ func TestTopologyStreamPublisher_NoConsumerDropsSilently(t *testing.T) {
 	p.Publish(context.Background(), []internal.MessageWithKey{dataMessage("urn:test:a", "0")})
 
 	assert.Equal(t, 0, createdCount(logs), "nothing is published or tracked without a consumer")
+}
+
+func TestTopologyStreamPublisher_SerializesMapsDeterministically(t *testing.T) {
+	properties := map[string]string{}
+	config := map[string]any{}
+	for i := 0; i < 20; i++ {
+		properties[fmt.Sprintf("p%d", i)] = fmt.Sprintf("v%d", i)
+		config[fmt.Sprintf("c%d", i)] = map[string]any{"nested": i}
+	}
+	resourceDefinition, err := structpb.NewStruct(config)
+	require.NoError(t, err)
+
+	message := dataMessage("urn:test:a", "0")
+	message.Message.GetTopologyStreamRepeatElementsData().Components = []*topostreamv1.TopologyStreamComponent{{
+		ExternalId:         "ext-1",
+		Properties:         properties,
+		ResourceDefinition: resourceDefinition,
+	}}
+
+	p, _, sink := newTestPublisher(t)
+	for i := 0; i < 10; i++ {
+		p.Publish(context.Background(), []internal.MessageWithKey{message})
+	}
+
+	all := sink.AllLogs()
+	require.Len(t, all, 10)
+	first := all[0].ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0).Body().Bytes().AsRaw()
+	for _, logs := range all[1:] {
+		assert.Equal(t, first, logs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0).Body().Bytes().AsRaw())
+	}
 }

@@ -67,6 +67,7 @@ var ExpectedComponentMappingFields = struct {
 	FieldMapping: []string{
 		"AdditionalIdentifiers",
 		"Tags",
+		"Properties",
 		"Version",
 		"Configuration",
 		"Status",
@@ -157,6 +158,12 @@ func TestExpressionRefManager_UpdateAndCurrent_ComponentAndRelation(t *testing.T
 						Target: "my-attr",
 					},
 				},
+				Properties: &[]settingsproto.OtelPropertyMapping{
+					{
+						Source: aExpr("log.attributes['my-property-attr']"),
+						Target: "my-property",
+					},
+				},
 			},
 		},
 	}
@@ -202,7 +209,7 @@ func TestExpressionRefManager_UpdateAndCurrent_ComponentAndRelation(t *testing.T
 	compRefs = refManager.Current(settingsproto.LOGS, "comp-2")
 	require.NotNil(t, compRefs)
 	require.ElementsMatch(t, []string{"body"}, compRefs.Log.FieldKeys)
-	require.ElementsMatch(t, []string{"my-attr"}, compRefs.Log.AttributeKeys)
+	require.ElementsMatch(t, []string{"my-attr", "my-property-attr"}, compRefs.Log.AttributeKeys)
 	require.ElementsMatch(t, []string{"service.name"}, compRefs.Resource.AttributeKeys)
 
 	// Traces signal -> relation expressionRefSummaries

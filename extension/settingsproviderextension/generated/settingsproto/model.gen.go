@@ -27,6 +27,36 @@ func (e ArgumentBooleanArgumentType) Valid() bool {
 	}
 }
 
+// Defines values for ArgumentCelBindingsArgumentType.
+const (
+	ArgumentCelBindingsArgumentTypeArgumentCelBindings ArgumentCelBindingsArgumentType = "ArgumentCelBindings"
+)
+
+// Valid indicates whether the value is a known member of the ArgumentCelBindingsArgumentType enum.
+func (e ArgumentCelBindingsArgumentType) Valid() bool {
+	switch e {
+	case ArgumentCelBindingsArgumentTypeArgumentCelBindings:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ArgumentCelExpressionArgumentType.
+const (
+	ArgumentCelExpressionArgumentTypeArgumentCelExpression ArgumentCelExpressionArgumentType = "ArgumentCelExpression"
+)
+
+// Valid indicates whether the value is a known member of the ArgumentCelExpressionArgumentType enum.
+func (e ArgumentCelExpressionArgumentType) Valid() bool {
+	switch e {
+	case ArgumentCelExpressionArgumentTypeArgumentCelExpression:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ArgumentComparatorWithoutEqualityArgumentType.
 const (
 	ArgumentComparatorWithoutEqualityArgumentTypeArgumentComparatorWithoutEquality ArgumentComparatorWithoutEqualityArgumentType = "ArgumentComparatorWithoutEquality"
@@ -411,6 +441,21 @@ func (e MonitorType) Valid() bool {
 	}
 }
 
+// Defines values for MonitorCheckStateSelectorType.
+const (
+	MonitorCheckStateSelectorTypeMonitorCheckStateSelector MonitorCheckStateSelectorType = "MonitorCheckStateSelector"
+)
+
+// Valid indicates whether the value is a known member of the MonitorCheckStateSelectorType enum.
+func (e MonitorCheckStateSelectorType) Valid() bool {
+	switch e {
+	case MonitorCheckStateSelectorTypeMonitorCheckStateSelector:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MonitorFunctionCallType.
 const (
 	MonitorFunctionCallTypeMonitorFunctionCall MonitorFunctionCallType = "MonitorFunctionCall"
@@ -747,6 +792,7 @@ const (
 	SettingTypeOtelRelationMapping         SettingType = "OtelRelationMapping"
 	SettingTypeQueryView                   SettingType = "QueryView"
 	SettingTypeRelationType                SettingType = "RelationType"
+	SettingTypeSilencingRule               SettingType = "SilencingRule"
 	SettingTypeSlackNotificationChannel    SettingType = "SlackNotificationChannel"
 	SettingTypeSync                        SettingType = "Sync"
 	SettingTypeTeamsNotificationChannel    SettingType = "TeamsNotificationChannel"
@@ -782,6 +828,8 @@ func (e SettingType) Valid() bool {
 	case SettingTypeQueryView:
 		return true
 	case SettingTypeRelationType:
+		return true
+	case SettingTypeSilencingRule:
 		return true
 	case SettingTypeSlackNotificationChannel:
 		return true
@@ -837,6 +885,21 @@ const (
 func (e SettingsSnapshotStopType) Valid() bool {
 	switch e {
 	case SettingsSnapshotStopTypeSettingsSnapshotStop:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SilencingRuleType.
+const (
+	SilencingRuleTypeSilencingRule SilencingRuleType = "SilencingRule"
+)
+
+// Valid indicates whether the value is a known member of the SilencingRuleType enum.
+func (e SilencingRuleType) Valid() bool {
+	switch e {
+	case SilencingRuleTypeSilencingRule:
 		return true
 	default:
 		return false
@@ -1022,6 +1085,24 @@ type ArgumentBoolean struct {
 
 // ArgumentBooleanArgumentType defines model for ArgumentBoolean.ArgumentType.
 type ArgumentBooleanArgumentType string
+
+// ArgumentCelBindings defines model for ArgumentCelBindings.
+type ArgumentCelBindings struct {
+	ArgumentType ArgumentCelBindingsArgumentType `json:"argumentType"`
+	Value        map[string]string               `json:"value"`
+}
+
+// ArgumentCelBindingsArgumentType defines model for ArgumentCelBindings.ArgumentType.
+type ArgumentCelBindingsArgumentType string
+
+// ArgumentCelExpression defines model for ArgumentCelExpression.
+type ArgumentCelExpression struct {
+	ArgumentType ArgumentCelExpressionArgumentType `json:"argumentType"`
+	Value        string                            `json:"value"`
+}
+
+// ArgumentCelExpressionArgumentType defines model for ArgumentCelExpression.ArgumentType.
+type ArgumentCelExpressionArgumentType string
 
 // ArgumentComparatorWithoutEquality defines model for ArgumentComparatorWithoutEquality.
 type ArgumentComparatorWithoutEquality struct {
@@ -1306,22 +1387,28 @@ type LayerType string
 type MainMenuGroup struct {
 	// CreatedTimeStamp The timestamp of when the setting was created.
 	CreatedTimeStamp int64   `json:"createdTimeStamp"`
-	DefaultOpen      bool    `json:"defaultOpen"`
+	DefaultOpen      *bool   `json:"defaultOpen,omitempty"`
 	Description      *string `json:"description,omitempty"`
-	Iconbase64       string  `json:"iconbase64"`
+	Iconbase64       *string `json:"iconbase64,omitempty"`
 
 	// Id A Setting is uniquely identified by the combination of type+id
-	Id         SettingId          `json:"id"`
-	Identifier *string            `json:"identifier,omitempty"`
-	Items      []MainMenuViewItem `json:"items"`
-	Name       string             `json:"name"`
-	Order      *float64           `json:"order,omitempty"`
-	Shard      Shard              `json:"shard"`
-	Type       MainMenuGroupType  `json:"type"`
+	Id         SettingId           `json:"id"`
+	Identifier *string             `json:"identifier,omitempty"`
+	Items      *[]MainMenuViewItem `json:"items,omitempty"`
+	Name       string              `json:"name"`
+	Order      *float64            `json:"order,omitempty"`
+	Rank       *MainMenuRank       `json:"rank,omitempty"`
+	Shard      Shard               `json:"shard"`
+	Type       MainMenuGroupType   `json:"type"`
 }
 
 // MainMenuGroupType defines model for MainMenuGroup.Type.
 type MainMenuGroupType string
+
+// MainMenuRank defines model for MainMenuRank.
+type MainMenuRank struct {
+	Specificity float64 `json:"specificity"`
+}
 
 // MainMenuViewItem defines model for MainMenuViewItem.
 type MainMenuViewItem struct {
@@ -1343,6 +1430,9 @@ type Monitor struct {
 	Identifier      *string   `json:"identifier,omitempty"`
 	IntervalSeconds int       `json:"intervalSeconds"`
 
+	// LastUpdateTimestamp The timestamp of when the monitor was last updated. Identifies the version of the monitor definition.
+	LastUpdateTimestamp *int64 `json:"lastUpdateTimestamp,omitempty"`
+
 	// Name The name of the setting.
 	Name            string        `json:"name"`
 	RemediationHint *string       `json:"remediationHint,omitempty"`
@@ -1361,6 +1451,16 @@ type MonitorType string
 type MonitorArgument struct {
 	union json.RawMessage
 }
+
+// MonitorCheckStateSelector Selects a single monitor check state, identified by its already-resolved SyncedCheckState identifier.
+type MonitorCheckStateSelector struct {
+	// CheckStateIdentifier The FullCheckStateId string identifying the targeted check state (see SyncedCheckState.identifier).
+	CheckStateIdentifier string                        `json:"checkStateIdentifier"`
+	Type                 MonitorCheckStateSelectorType `json:"type"`
+}
+
+// MonitorCheckStateSelectorType defines model for MonitorCheckStateSelector.Type.
+type MonitorCheckStateSelectorType string
 
 // MonitorFunctionBody defines model for MonitorFunctionBody.
 type MonitorFunctionBody struct {
@@ -1440,6 +1540,7 @@ type NotificationConfiguration struct {
 	NotifyMonitorTags    []string                        `json:"notifyMonitorTags"`
 	NotifyMonitors       []MonitorPresentationId         `json:"notifyMonitors"`
 	NotifyOnHealthStates NotifyOnOptions                 `json:"notifyOnHealthStates"`
+	NotifyOnSilencing    bool                            `json:"notifyOnSilencing"`
 	Shard                Shard                           `json:"shard"`
 	Status               NotificationConfigurationStatus `json:"status"`
 
@@ -1548,6 +1649,9 @@ type OtelComponentMappingFieldMapping struct {
 	// Variables use it to store any type of value. For example, to store a boolean in a variable named  `inTestNamespace` assign
 	// it the expression `resource.attributes['service.namespace'] == 'test'`. The variable can now be used directly in the conditions like this: `vars.inTestNamespace`.
 	Configuration *OtelAnyExpression `json:"configuration,omitempty"`
+
+	// Properties Key/value pairs stored as component properties. Unlike tags, properties are not indexed and cannot be used to search for components. Use them for derived values that are read by presentations and monitors, such as metric-like counts, selectors or per-component settings.
+	Properties *[]OtelPropertyMapping `json:"properties,omitempty"`
 
 	// Status An expression that can produce any type.
 	// Variables use it to store any type of value. For example, to store a boolean in a variable named  `inTestNamespace` assign
@@ -1736,6 +1840,20 @@ type OtelInputSpan struct {
 // OtelMapping defines model for OtelMapping.
 type OtelMapping struct {
 	union json.RawMessage
+}
+
+// OtelPropertyMapping Defines how a property should be mapped from an input source to an output target, optionally using a regex pattern.
+type OtelPropertyMapping struct {
+	// Pattern Optional regex pattern applied to the source value. Capturing groups can be referenced in the target (e.g., ${1}).
+	Pattern *string `json:"pattern,omitempty"`
+
+	// Source An expression that can produce any type.
+	// Variables use it to store any type of value. For example, to store a boolean in a variable named  `inTestNamespace` assign
+	// it the expression `resource.attributes['service.namespace'] == 'test'`. The variable can now be used directly in the conditions like this: `vars.inTestNamespace`.
+	Source OtelAnyExpression `json:"source"`
+
+	// Target Name of the target property key to which the value should be mapped.
+	Target string `json:"target"`
 }
 
 // OtelRelationMapping defines model for OtelRelationMapping.
@@ -1932,6 +2050,39 @@ type SettingsSnapshotStopType string
 
 // Shard defines model for Shard.
 type Shard = int32
+
+// SilencingRule defines model for SilencingRule.
+type SilencingRule struct {
+	// CreatedTimeStamp The timestamp of when the setting was created.
+	CreatedTimeStamp int64 `json:"createdTimeStamp"`
+	EndTimeEpochMs   int64 `json:"endTimeEpochMs"`
+
+	// Id A Setting is uniquely identified by the combination of type+id
+	Id SettingId `json:"id"`
+
+	// Identifier Unique URN for this silencing rule (defaults to urn://<vertexId>). Used as a unique index in StackGraph.
+	Identifier string `json:"identifier"`
+
+	// Note Human-readable reason for the silencing rule.
+	Note string `json:"note"`
+
+	// Selector Selects what to silence. Discriminated by `type` to allow future selector variants.
+	Selector         SilencingRuleSelector `json:"selector"`
+	Shard            Shard                 `json:"shard"`
+	StartTimeEpochMs int64                 `json:"startTimeEpochMs"`
+
+	// Type The combination of type+id is a unique identification for a setting
+	Type SilencingRuleType `json:"type"`
+}
+
+// SilencingRuleType The combination of type+id is a unique identification for a setting
+type SilencingRuleType string
+
+// SilencingRuleSelector Selects what to silence. Discriminated by `type` to allow future selector variants.
+type SilencingRuleSelector struct {
+	Type  string `json:"type"`
+	union json.RawMessage
+}
 
 // SlackNotificationChannel defines model for SlackNotificationChannel.
 type SlackNotificationChannel struct {
@@ -2990,6 +3141,74 @@ func (t *MonitorArgument) MergeArgumentTopologyPromQLMetric(v ArgumentTopologyPr
 	return err
 }
 
+// AsArgumentCelExpression returns the union data inside the MonitorArgument as a ArgumentCelExpression
+func (t MonitorArgument) AsArgumentCelExpression() (ArgumentCelExpression, error) {
+	var body ArgumentCelExpression
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromArgumentCelExpression overwrites any union data inside the MonitorArgument as the provided ArgumentCelExpression
+func (t *MonitorArgument) FromArgumentCelExpression(v ArgumentCelExpression) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"argumentType":"ArgumentCelExpression"}`))
+	t.union = b
+	return err
+}
+
+// MergeArgumentCelExpression performs a merge with any union data inside the MonitorArgument, using the provided ArgumentCelExpression
+func (t *MonitorArgument) MergeArgumentCelExpression(v ArgumentCelExpression) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"argumentType":"ArgumentCelExpression"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsArgumentCelBindings returns the union data inside the MonitorArgument as a ArgumentCelBindings
+func (t MonitorArgument) AsArgumentCelBindings() (ArgumentCelBindings, error) {
+	var body ArgumentCelBindings
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromArgumentCelBindings overwrites any union data inside the MonitorArgument as the provided ArgumentCelBindings
+func (t *MonitorArgument) FromArgumentCelBindings(v ArgumentCelBindings) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"argumentType":"ArgumentCelBindings"}`))
+	t.union = b
+	return err
+}
+
+// MergeArgumentCelBindings performs a merge with any union data inside the MonitorArgument, using the provided ArgumentCelBindings
+func (t *MonitorArgument) MergeArgumentCelBindings(v ArgumentCelBindings) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"argumentType":"ArgumentCelBindings"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t MonitorArgument) Discriminator() (string, error) {
 	var discriminator struct {
 		Discriminator string `json:"argumentType"`
@@ -3006,6 +3225,10 @@ func (t MonitorArgument) ValueByDiscriminator() (interface{}, error) {
 	switch discriminator {
 	case "ArgumentBoolean":
 		return t.AsArgumentBoolean()
+	case "ArgumentCelBindings":
+		return t.AsArgumentCelBindings()
+	case "ArgumentCelExpression":
+		return t.AsArgumentCelExpression()
 	case "ArgumentComparatorWithoutEquality":
 		return t.AsArgumentComparatorWithoutEquality()
 	case "ArgumentDouble":
@@ -4401,6 +4624,42 @@ func (t *Setting) MergeViewType(v ViewType) error {
 	return err
 }
 
+// AsSilencingRule returns the union data inside the Setting as a SilencingRule
+func (t Setting) AsSilencingRule() (SilencingRule, error) {
+	var body SilencingRule
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSilencingRule overwrites any union data inside the Setting as the provided SilencingRule
+func (t *Setting) FromSilencingRule(v SilencingRule) error {
+	t.Type = "SilencingRule"
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"type":"SilencingRule"}`))
+	t.union = b
+	return err
+}
+
+// MergeSilencingRule performs a merge with any union data inside the Setting, using the provided SilencingRule
+func (t *Setting) MergeSilencingRule(v SilencingRule) error {
+	t.Type = "SilencingRule"
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"type":"SilencingRule"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t Setting) Discriminator() (string, error) {
 	var discriminator struct {
 		Discriminator string `json:"type"`
@@ -4441,6 +4700,8 @@ func (t Setting) ValueByDiscriminator() (interface{}, error) {
 		return t.AsQueryView()
 	case "RelationType":
 		return t.AsRelationType()
+	case "SilencingRule":
+		return t.AsSilencingRule()
 	case "Sync":
 		return t.AsSync()
 	case "ViewType":
@@ -4649,6 +4910,106 @@ func (t SettingsProtocol) MarshalJSON() ([]byte, error) {
 }
 
 func (t *SettingsProtocol) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	if err != nil {
+		return err
+	}
+	object := make(map[string]json.RawMessage)
+	err = json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["type"]; found {
+		err = json.Unmarshal(raw, &t.Type)
+		if err != nil {
+			return fmt.Errorf("error reading 'type': %w", err)
+		}
+	}
+
+	return err
+}
+
+// AsMonitorCheckStateSelector returns the union data inside the SilencingRuleSelector as a MonitorCheckStateSelector
+func (t SilencingRuleSelector) AsMonitorCheckStateSelector() (MonitorCheckStateSelector, error) {
+	var body MonitorCheckStateSelector
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromMonitorCheckStateSelector overwrites any union data inside the SilencingRuleSelector as the provided MonitorCheckStateSelector
+func (t *SilencingRuleSelector) FromMonitorCheckStateSelector(v MonitorCheckStateSelector) error {
+	t.Type = "MonitorCheckStateSelector"
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"type":"MonitorCheckStateSelector"}`))
+	t.union = b
+	return err
+}
+
+// MergeMonitorCheckStateSelector performs a merge with any union data inside the SilencingRuleSelector, using the provided MonitorCheckStateSelector
+func (t *SilencingRuleSelector) MergeMonitorCheckStateSelector(v MonitorCheckStateSelector) error {
+	t.Type = "MonitorCheckStateSelector"
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"type":"MonitorCheckStateSelector"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t SilencingRuleSelector) Discriminator() (string, error) {
+	var discriminator struct {
+		Discriminator string `json:"type"`
+	}
+	err := json.Unmarshal(t.union, &discriminator)
+	return discriminator.Discriminator, err
+}
+
+func (t SilencingRuleSelector) ValueByDiscriminator() (interface{}, error) {
+	discriminator, err := t.Discriminator()
+	if err != nil {
+		return nil, err
+	}
+	switch discriminator {
+	case "MonitorCheckStateSelector":
+		return t.AsMonitorCheckStateSelector()
+	default:
+		return nil, errors.New("unknown discriminator value: " + discriminator)
+	}
+}
+
+func (t SilencingRuleSelector) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	object := make(map[string]json.RawMessage)
+	if t.union != nil {
+		err = json.Unmarshal(b, &object)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	object["type"], err = json.Marshal(t.Type)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'type': %w", err)
+	}
+
+	b, err = json.Marshal(object)
+	return b, err
+}
+
+func (t *SilencingRuleSelector) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	if err != nil {
 		return err
