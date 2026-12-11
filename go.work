@@ -14,7 +14,9 @@ use (
 	./extension/servicetokenauthextension
 	./extension/stslogsagentextension
 	./extension/settingsproviderextension
+	./processor/k8simageidprocessor
 	./processor/stsusageprocessor
+	./receiver/filenrreceiver
 	./receiver/k8sresourcereceiver
 	./receiver/kubeletpodspecreceiver
 	./receiver/stsksmreceiver
