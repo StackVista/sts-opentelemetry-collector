@@ -9,7 +9,8 @@ IMAGE = "quay.io/stackstate/sts-opentelemetry-collector"
 PREFIX = "v"
 IMAGE_SUFFIXES = ("", "-agent")
 VERSION = re.compile(rf"{PREFIX}(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
-IGNORED = {"renovate.json", ".gitignore", ".golangci.yml", "mise.lock"}
+CI_PATH = f".github/workflows/{WORKFLOW}"
+IGNORED = {"renovate.json", ".gitignore", ".golangci.yaml", "mise.lock"}
 
 
 def command(*args):
@@ -46,14 +47,22 @@ def normalize(path, source):
         )
     if path == "mise.toml":
         return re.sub(r'(?m)^(go = )"[\d.]+"$', r"\1VERSION", source)
-    if path == f".github/workflows/{WORKFLOW}":
+    if path == CI_PATH:
+        source = re.sub(r"(?m)^[ \t]*#[^\n]*\n", "", source)
         source = re.sub(
             r"(?m)^(\s*(?:-\s+)?uses: [\w./-]+)@[a-f0-9]{40}(?:[ \t]+#[^\n]*)?$",
             r"\1@VERSION",
             source,
         )
+        source = re.sub(
+            r"(?m)^([ \t]*(?:GO_VERSION: |GOLANGCI_LINT_VERSION: |runs-on: ubuntu-|"
+            r"image: registry\.tooling\.stackstate\.io/quay/stackstate/clickhouse:|"
+            r"go install google\.golang\.org/protobuf/cmd/protoc-gen-go@))v?[0-9][\w.+-]*",
+            r"\1VERSION",
+            source,
+        )
         return re.sub(
-            r"(?m)^(\s*(?:GO_VERSION: |GOLANGCI_LINT_VERSION: |image: registry\.tooling\.stackstate\.io/quay/stackstate/clickhouse:|run: go run golang\.org/x/vuln/cmd/govulncheck@|run: docker run --rm -v \"\$PWD:/app\" -w /app golangci/golangci-lint:))v?[0-9][\w.+-]*",
+            r"(?m)^([ \t]*(?:STACKSTATE_SCHEMA_REF_VERSION: |node: rancher/k3s@sha256:))[a-f0-9]+$",
             r"\1VERSION",
             source,
         )
@@ -69,16 +78,19 @@ def classify(base, candidate):
         name = PurePosixPath(path).name
         if path in IGNORED or path.startswith("docs/") or ("/" not in path and path.endswith((".md", ".adoc"))):
             continue
-        if path.startswith(".github/") and path != f".github/workflows/{WORKFLOW}":
+        if path.startswith(".github/") and path != CI_PATH:
             continue
         if status in {"A", "M", "D"} and name in {"go.sum", "go.work.sum"}:
             maintenance = True
             continue
         if status == "M":
-            before = normalize(path, command("git", "show", f"{base}:{path}"))
-            after = normalize(path, command("git", "show", f"{candidate}:{path}"))
+            try:
+                before = normalize(path, command("git", "show", f"{base}:{path}"))
+                after = normalize(path, command("git", "show", f"{candidate}:{path}"))
+            except UnicodeDecodeError:
+                before = after = None
             if before is not None and before == after:
-                maintenance = True
+                maintenance = maintenance or path != CI_PATH
                 continue
         application.append(path)
     return maintenance, application
@@ -93,7 +105,10 @@ def report(message):
 def require_published(tag):
     for suffix in IMAGE_SUFFIXES:
         image = f"{IMAGE}:{tag}{suffix}"
-        manifest = json.loads(command("docker", "buildx", "imagetools", "inspect", "--raw", image))
+        try:
+            manifest = json.loads(command("docker", "buildx", "imagetools", "inspect", "--raw", image))
+        except (subprocess.CalledProcessError, ValueError) as error:
+            raise RuntimeError(f"Could not verify the published manifest for {image}") from error
         platforms = {
             (entry.get("platform", {}).get("os"), entry.get("platform", {}).get("architecture"))
             for entry in manifest.get("manifests", [])
@@ -104,6 +119,10 @@ def require_published(tag):
 
 def release():
     candidate = os.environ["GITHUB_SHA"]
+    if github("git/ref/heads/main", "--jq", ".object.sha").strip() != candidate:
+        report("Skipping: main advanced since this run was queued.")
+        return
+
     tags = command("git", "tag", "--list").splitlines()
     versions = {tuple(map(int, match.groups())): tag for tag in tags if (match := VERSION.fullmatch(tag))}
     if not versions:
@@ -112,8 +131,16 @@ def release():
     base = versions[current]
     base_ref = f"refs/tags/{base}"
     if subprocess.run(["git", "merge-base", "--is-ancestor", base_ref, candidate]).returncode != 0:
-        report(f"Skipping: latest release tag {base} is outside the candidate history.")
-        return
+        message = f"Release blocked: tag {base} is outside main history. Verify the tag before releasing."
+        report(message)
+        raise SystemExit(1)
+
+    try:
+        require_published(base)
+    except RuntimeError as error:
+        message = f"Release blocked by tag {base}: {error}. Verify Quay and recover the tagged release before retrying."
+        report(message)
+        raise SystemExit(1) from error
 
     maintenance, application = classify(base_ref, candidate)
     scheduled = os.environ["GITHUB_EVENT_NAME"] == "schedule"
@@ -129,7 +156,6 @@ def release():
         report(f"Skipping: main CI has not succeeded for {candidate}.")
         return
 
-    require_published(base)
     parts = list(current)
     bump = "patch" if scheduled else os.environ["RELEASE_BUMP"]
     index = {"major": 0, "minor": 1, "patch": 2}[bump]

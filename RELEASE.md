@@ -2,7 +2,7 @@
 
 The Release workflow runs daily at 06:00 UTC. It publishes a patch from `main`
 after CI passes when the changes since the last release are limited to dependency
-and build-tool updates. Documentation alone does not trigger a release.
+and build-tool updates. Documentation and CI-only maintenance do not trigger a release.
 
 For application changes, or to release immediately, run **Release** on `main`
 and select the version increment. Run it once after introducing the workflow to
@@ -34,6 +34,12 @@ Pushing a `v*` tag triggers `.github/workflows/build.yaml`, which:
 If publishing fails after creating a tag, rerun the CI run for that tag. If no
 run started, dispatch CI on the existing tag with
 `gh workflow run build.yaml --ref vX.Y.Z`.
+
+The Release workflow blocks while the highest release tag is outside `main`
+or either image manifest is missing. Remove an accidental tag only after
+confirming it was never published. If the tagged workflow itself is broken,
+fix it on `main`, wait for CI, then push a new, higher release tag using the
+commands above. Keep the existing tag and any images it already published.
 
 ## Test tags
 

@@ -358,6 +358,9 @@ jobs:
             echo "::endgroup::"
           done
 
+      - name: Test release selection and recovery
+        run: python3 -B -m unittest discover -s .github/scripts -p test_release.py
+
       - name: Race-test CollectionDeclaration reconciliation and reporting
         run: go test -race -count=1 ./receiver/k8sresourcereceiver/...
 
