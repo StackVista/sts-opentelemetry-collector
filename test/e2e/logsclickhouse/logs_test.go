@@ -240,15 +240,21 @@ func TestLogsToClickHouse_BatchesInserts(t *testing.T) {
 			return len(rows) == 1 && fmt.Sprint(rows[0]["n"]) == fmt.Sprint(requests*perRequest)
 		})
 
-	_, err := env.clickHouse.Query(env.ctx, "SYSTEM FLUSH LOGS")
-	require.NoError(t, err)
-	inserts, err := env.clickHouse.Query(env.ctx, fmt.Sprintf(`SELECT count() AS n FROM system.query_log
-		WHERE type = 'QueryFinish' AND query_kind = 'Insert' AND has(tables, '%s.otel_logs_v1')`, env.database))
-	require.NoError(t, err)
-	require.Len(t, inserts, 1)
+	// Inserted rows become visible before ClickHouse records the insert's QueryFinish entry, so a
+	// single flush can still miss it.
+	insertsQuery := fmt.Sprintf(`SELECT count() AS n FROM system.query_log
+		WHERE type = 'QueryFinish' AND query_kind = 'Insert' AND has(tables, '%s.otel_logs_v1')`, env.database)
 	var n int
-	_, err = fmt.Sscan(fmt.Sprint(inserts[0]["n"]), &n)
-	require.NoError(t, err)
-	assert.Positive(t, n, "query_log must see the inserts for this assertion to mean anything")
+	require.Eventually(t, func() bool {
+		if _, err := env.clickHouse.Query(env.ctx, "SYSTEM FLUSH LOGS"); err != nil {
+			return false
+		}
+		inserts, err := env.clickHouse.Query(env.ctx, insertsQuery)
+		if err != nil || len(inserts) != 1 {
+			return false
+		}
+		_, err = fmt.Sscan(fmt.Sprint(inserts[0]["n"]), &n)
+		return err == nil && n > 0
+	}, time.Minute, 500*time.Millisecond, "query_log must see the inserts for this assertion to mean anything")
 	assert.Less(t, n, requests, "export requests are merged into fewer inserts")
 }
