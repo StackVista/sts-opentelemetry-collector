@@ -593,6 +593,17 @@ func TestPeerSyncCacheStore_PushConcurrently_Parallel(t *testing.T) {
 		"pushes should run concurrently; sequential would take ≥%v, got %v", numPeers*perPeerDelay, elapsed)
 }
 
+// pushContext stops pushes left running after an early return before the test
+// completes; they log through zaptest, which races once the test has finished.
+func pushContext(t *testing.T, store *peerSyncCacheStore) context.Context {
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(func() {
+		cancel()
+		store.wg.Wait()
+	})
+	return ctx
+}
+
 func TestPeerSyncCacheStore_PushConcurrently_EarlyReturnOnAckThreshold(t *testing.T) {
 	t.Parallel()
 	logger := zaptest.NewLogger(t)
@@ -621,7 +632,7 @@ func TestPeerSyncCacheStore_PushConcurrently_EarlyReturnOnAckThreshold(t *testin
 	client := &http.Client{Timeout: pushPeerTimeout}
 
 	start := time.Now()
-	acked, timedOut := store.pushConcurrently(context.Background(), client, peers, payload, ackThreshold, 0)
+	acked, timedOut := store.pushConcurrently(pushContext(t, store), client, peers, payload, ackThreshold, 0)
 	elapsed := time.Since(start)
 
 	assert.GreaterOrEqual(t, acked, ackThreshold, "should return as soon as threshold is met")
@@ -659,7 +670,7 @@ func TestPeerSyncCacheStore_PushConcurrently_TimeoutWhenNoAck(t *testing.T) {
 	client := &http.Client{Timeout: pushPeerTimeout}
 
 	start := time.Now()
-	acked, timedOut := store.pushConcurrently(context.Background(), client, peers, payload, 1, ackWaitTimeout)
+	acked, timedOut := store.pushConcurrently(pushContext(t, store), client, peers, payload, 1, ackWaitTimeout)
 	elapsed := time.Since(start)
 
 	assert.Equal(t, 0, acked, "no peer should ACK within the wait timeout")
