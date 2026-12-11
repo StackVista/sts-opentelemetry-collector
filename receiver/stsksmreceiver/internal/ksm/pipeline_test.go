@@ -156,13 +156,37 @@ func seriesValues(md pmetric.Metrics) map[string]float64 {
 	return out
 }
 
+// joinedPods counts the pods in md, or returns -1 if any pod series lacks its joined node label.
+// Collect reads the stores once for label joins and again for metrics, so a pod an informer adds
+// in between is emitted without them.
+func joinedPods(md pmetric.Metrics) int {
+	pods := map[string]struct{}{}
+	ms := md.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
+	for i := 0; i < ms.Len(); i++ {
+		dps := ms.At(i).Gauge().DataPoints()
+		for j := 0; j < dps.Len(); j++ {
+			attrs := dps.At(j).Attributes()
+			pod, ok := attrs.Get("k8s.pod.name")
+			if !ok {
+				continue
+			}
+			if _, ok := attrs.Get("k8s.node.name"); !ok {
+				return -1
+			}
+			pods[pod.Str()] = struct{}{}
+		}
+	}
+	return len(pods)
+}
+
 func TestChunkedCollectionMatchesWholeSend(t *testing.T) {
 	ctrl := true
 	objects := []runtime.Object{
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "shop", UID: "ns-uid"}},
 		&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node-1", UID: "node-uid"}},
 	}
-	for i := range 6 {
+	const pods = 6
+	for i := range pods {
 		objects = append(objects, &corev1.Pod{
 			ObjectMeta: metav1.ObjectMeta{
 				Name: fmt.Sprintf("web-%d", i), Namespace: "shop", UID: types.UID(fmt.Sprintf("pod-%d", i)),
@@ -191,7 +215,7 @@ func TestChunkedCollectionMatchesWholeSend(t *testing.T) {
 		whole = pmetricsender.New(pcommon.NewTimestampFromTime(time.Now()), 0, func(pmetric.Metrics) {})
 		return whole
 	}, func() bool {
-		return len(seriesValues(whole.Metrics())) > 0 && find(whole.Metrics(), "kubernetes_state.pod.tolerations") != nil
+		return joinedPods(whole.Metrics()) == pods && find(whole.Metrics(), "kubernetes_state.pod.tolerations") != nil
 	})
 	want := seriesValues(whole.Metrics())
 

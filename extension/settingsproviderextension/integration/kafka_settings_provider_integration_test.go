@@ -42,10 +42,12 @@ func TestKafkaSettingsProvider_InitialState(t *testing.T) {
 	defer tc.cleanup()
 
 	// Setup initial state
+	componentUpdate := awaitSettingsUpdate[stsSettingsModel.OtelComponentMapping](t, tc, stsSettingsModel.SettingTypeOtelComponentMapping)
 	componentMapping := publishComponentMapping(t, tc, "11111", "Host component V1")
-	waitForSettingsUpdate[stsSettingsModel.OtelComponentMapping](t, tc, stsSettingsModel.SettingTypeOtelComponentMapping)
+	componentUpdate()
+	relationUpdate := awaitSettingsUpdate[stsSettingsModel.OtelRelationMapping](t, tc, stsSettingsModel.SettingTypeOtelRelationMapping)
 	relationMapping := publishRelationMapping(t, tc, "22222", "Runs on host")
-	waitForSettingsUpdate[stsSettingsModel.OtelRelationMapping](t, tc, stsSettingsModel.SettingTypeOtelRelationMapping)
+	relationUpdate()
 
 	otelComponentMappings, err := stsSettings.GetSettingsAs[stsSettingsModel.OtelComponentMapping](tc.provider)
 	require.NoError(t, err)
@@ -61,17 +63,20 @@ func TestKafkaSettingsProvider_Compaction(t *testing.T) {
 	defer tc.cleanup()
 
 	// Setup initial state and wait for it to be processed
+	componentUpdate := awaitSettingsUpdate[stsSettingsModel.OtelComponentMapping](t, tc, stsSettingsModel.SettingTypeOtelComponentMapping)
 	publishComponentMapping(t, tc, "11111", "Host component V1")
-	waitForSettingsUpdate[stsSettingsModel.OtelComponentMapping](t, tc, stsSettingsModel.SettingTypeOtelComponentMapping)
+	componentUpdate()
 
+	relationUpdate := awaitSettingsUpdate[stsSettingsModel.OtelRelationMapping](t, tc, stsSettingsModel.SettingTypeOtelRelationMapping)
 	relationMapping := publishRelationMapping(t, tc, "22222", "Runs on host")
-	waitForSettingsUpdate[stsSettingsModel.OtelRelationMapping](t, tc, stsSettingsModel.SettingTypeOtelRelationMapping)
+	relationUpdate()
 
 	// Update component mapping
+	componentUpdate = awaitSettingsUpdate[stsSettingsModel.OtelComponentMapping](t, tc, stsSettingsModel.SettingTypeOtelComponentMapping)
 	updatedMapping := publishComponentMapping(t, tc, "11111", "Host component V2")
 
 	// Verify state after update
-	otelComponentMappings := waitForSettingsUpdate[stsSettingsModel.OtelComponentMapping](t, tc, stsSettingsModel.SettingTypeOtelComponentMapping)
+	otelComponentMappings := componentUpdate()
 	assert.Len(t, otelComponentMappings, 1, "Unexpected number of settings")
 	assertComponentMapping(t, otelComponentMappings, updatedMapping.id, updatedMapping.name)
 
@@ -147,22 +152,27 @@ func produceMessages(t *testing.T, client *kgo.Client, topic string, messages []
 	t.Logf("Successfully produced %d/%d messages", successCount, len(messages))
 }
 
-func waitForSettingsUpdate[T any](t *testing.T, tc *testContext, settingType stsSettingsModel.SettingType) []T {
+// awaitSettingsUpdate subscribes before the caller publishes, so an update the provider applies
+// immediately is not missed; the returned function waits for it.
+func awaitSettingsUpdate[T any](t *testing.T, tc *testContext, settingType stsSettingsModel.SettingType) func() []T {
 	t.Helper()
 
-	// Subscribe only for the setting type we care about
 	ch, err := tc.provider.RegisterForUpdates(settingType)
 	require.NoError(t, err)
-	defer tc.provider.Unregister(ch)
 
-	select {
-	case <-ch:
-		as, err := stsSettings.GetSettingsAs[T](tc.provider)
-		require.NoError(t, err)
-		return as
-	case <-time.After(updateTimeout):
-		t.Fatalf("timed out waiting for settings update for type %v", settingType)
-		return nil
+	return func() []T {
+		t.Helper()
+		defer tc.provider.Unregister(ch)
+
+		select {
+		case <-ch:
+			as, err := stsSettings.GetSettingsAs[T](tc.provider)
+			require.NoError(t, err)
+			return as
+		case <-time.After(updateTimeout):
+			t.Fatalf("timed out waiting for settings update for type %v", settingType)
+			return nil
+		}
 	}
 }
 
