@@ -26,6 +26,10 @@ receivers:
     metrics:
       k8s.pod.volume.usage:
         enabled: true
+      k8s.node.system_container.cpu.usage:
+        enabled: true
+      k8s.node.system_container.memory.usage:
+        enabled: true
 
   kubeletpodspec:
     collection_interval: 30s
@@ -52,11 +56,11 @@ receivers:
           metric_relabel_configs:
             # Only the cAdvisor series the chart maps; dropping id below would otherwise merge unmapped node-level series.
             - source_labels: [__name__]
-              regex: container_cpu_cfs_periods_total|container_cpu_cfs_throttled_periods_total|container_cpu_cfs_throttled_seconds_total|container_fs_reads_bytes_total|container_fs_reads_total|container_fs_writes_bytes_total|container_fs_writes_total|container_memory_cache|container_memory_kernel_usage|container_network_receive_bytes_total|container_network_receive_errors_total|container_network_receive_packets_dropped_total|container_network_transmit_bytes_total|container_network_transmit_errors_total|container_network_transmit_packets_dropped_total|container_oom_events_total|container_spec_memory_limit_bytes|container_threads
+              regex: container_cpu_cfs_periods_total|container_cpu_cfs_throttled_periods_total|container_cpu_cfs_throttled_seconds_total|container_file_descriptors|container_fs_reads_bytes_total|container_fs_reads_total|container_fs_writes_bytes_total|container_fs_writes_total|container_memory_cache|container_memory_kernel_usage|container_memory_max_usage_bytes|container_network_receive_bytes_total|container_network_receive_errors_total|container_network_receive_packets_dropped_total|container_network_transmit_bytes_total|container_network_transmit_errors_total|container_network_transmit_packets_dropped_total|container_oom_events_total|container_pressure_cpu_waiting_seconds_total|container_pressure_io_waiting_seconds_total|container_pressure_memory_waiting_seconds_total|container_spec_memory_limit_bytes|container_threads|container_threads_max
               action: keep
             # Agent V2 reports container series per container and network series per pod; drop the pause and cgroup aggregates.
             - source_labels: [__name__, container]
-              regex: container_((cpu|memory|spec|fs|oom)_.+|threads);(POD)?
+              regex: container_((cpu|memory|spec|fs|oom|pressure)_.+|threads(_max)?|file_descriptors);(POD)?
               action: drop
             - source_labels: [__name__, pod]
               regex: container_network_.+;
@@ -82,10 +86,10 @@ receivers:
           metric_relabel_configs:
             # Agent V2 sends each finite bucket as a .count series with its upper_bound, and the total count with upper_bound none.
             - source_labels: [__name__, le]
-              regex: kubelet_(network_plugin_operations|pod_start|pod_worker|pod_worker_start|runtime_operations)_duration_seconds_bucket;.*Inf.*
+              regex: (kubelet_(pod_start_duration|pod_worker_duration|pod_worker_start_duration|runtime_operations_duration|pleg_relist_duration|pleg_relist_interval)|apiserver_client_certificate_expiration|rest_client_request_duration)_seconds_bucket;.*Inf.*
               action: drop
             - source_labels: [__name__]
-              regex: kubelet_(network_plugin_operations|pod_start|pod_worker|pod_worker_start|runtime_operations)_duration_seconds_count
+              regex: (kubelet_(pod_start_duration|pod_worker_duration|pod_worker_start_duration|runtime_operations_duration|pleg_relist_duration|pleg_relist_interval)|apiserver_client_certificate_expiration|rest_client_request_duration)_seconds_count
               target_label: upper_bound
               replacement: none
             - source_labels: [__name__]
@@ -104,10 +108,6 @@ receivers:
               regex: kubelet_evictions
               target_label: __name__
               replacement: kubernetes.kubelet.evictions
-            - source_labels: [__name__]
-              regex: kubelet_network_plugin_operations_duration_seconds_(count|bucket)
-              target_label: __name__
-              replacement: kubernetes.kubelet.network_plugin.latency.count
             - source_labels: [__name__]
               regex: kubelet_pleg_discard_events
               target_label: __name__
@@ -141,10 +141,6 @@ receivers:
               target_label: __name__
               replacement: kubernetes.kubelet.runtime.operations.duration.count
             - source_labels: [__name__]
-              regex: kubelet_network_plugin_operations_duration_seconds_sum
-              target_label: __name__
-              replacement: kubernetes.kubelet.network_plugin.latency.sum
-            - source_labels: [__name__]
               regex: kubelet_pod_start_duration_seconds_sum
               target_label: __name__
               replacement: kubernetes.kubelet.pod.start.duration.sum
@@ -160,6 +156,50 @@ receivers:
               regex: kubelet_runtime_operations_duration_seconds_sum
               target_label: __name__
               replacement: kubernetes.kubelet.runtime.operations.duration.sum
+            - source_labels: [__name__]
+              regex: kubelet_pleg_relist_duration_seconds_(count|bucket)
+              target_label: __name__
+              replacement: kubernetes.kubelet.pleg.relist_duration.count
+            - source_labels: [__name__]
+              regex: kubelet_pleg_relist_duration_seconds_sum
+              target_label: __name__
+              replacement: kubernetes.kubelet.pleg.relist_duration.sum
+            - source_labels: [__name__]
+              regex: kubelet_pleg_relist_interval_seconds_(count|bucket)
+              target_label: __name__
+              replacement: kubernetes.kubelet.pleg.relist_interval.count
+            - source_labels: [__name__]
+              regex: kubelet_pleg_relist_interval_seconds_sum
+              target_label: __name__
+              replacement: kubernetes.kubelet.pleg.relist_interval.sum
+            - source_labels: [__name__]
+              regex: apiserver_client_certificate_expiration_seconds_(count|bucket)
+              target_label: __name__
+              replacement: kubernetes.apiserver.certificate.expiration.count
+            - source_labels: [__name__]
+              regex: apiserver_client_certificate_expiration_seconds_sum
+              target_label: __name__
+              replacement: kubernetes.apiserver.certificate.expiration.sum
+            - source_labels: [__name__]
+              regex: rest_client_request_duration_seconds_(count|bucket)
+              target_label: __name__
+              replacement: kubernetes.rest.client.latency.count
+            - source_labels: [__name__]
+              regex: rest_client_request_duration_seconds_sum
+              target_label: __name__
+              replacement: kubernetes.rest.client.latency.sum
+            - source_labels: [__name__]
+              regex: rest_client_requests_total
+              target_label: __name__
+              replacement: kubernetes.rest.client.requests
+            - source_labels: [__name__]
+              regex: go_threads
+              target_label: __name__
+              replacement: kubernetes.go_threads
+            - source_labels: [__name__]
+              regex: go_goroutines
+              target_label: __name__
+              replacement: kubernetes.go_goroutines
             # Volume stats come from kubeletstats, which knows the Pod that mounts each PVC.
             - source_labels: [__name__]
               regex: kubelet_volume_stats_.+
@@ -281,6 +321,9 @@ receivers:
             enabled: true
       disk:
       filesystem:
+        metrics:
+          system.filesystem.utilization:
+            enabled: true
         exclude_mount_points:
           mount_points:
             - /dev/*
@@ -326,9 +369,7 @@ receivers:
             enabled: true
           system.linux.memory.available:
             enabled: true
-      network:
       paging:
-      processes:
       system:
 
 processors:
@@ -438,15 +479,29 @@ processors:
           - set(metric.name, "container.memory.oom_events") where metric.name == "container_oom_events_total"
           - set(metric.name, "container.memory.kernel") where metric.name == "container_memory_kernel_usage"
           - set(metric.name, "container.pid.thread_count") where metric.name == "container_threads"
+          - set(metric.name, "container.pid.thread_limit") where metric.name == "container_threads_max"
+          - set(metric.name, "container.pid.open_files") where metric.name == "container_file_descriptors"
+          - set(metric.name, "container.memory.usage.peak") where metric.name == "container_memory_max_usage_bytes"
+          # PSI "some" time, which Agent V2 sends in nanoseconds per second.
+          - set(metric.name, "container.cpu.partial_stall") where metric.name == "container_pressure_cpu_waiting_seconds_total"
+          - set(metric.name, "container.io.partial_stall") where metric.name == "container_pressure_io_waiting_seconds_total"
+          - set(metric.name, "container.memory.partial_stall") where metric.name == "container_pressure_memory_waiting_seconds_total"
+          - scale_metric(1000000000.0) where IsMatch(metric.name, "^container[.](cpu|io|memory)[.]partial_stall$")
           - scale_metric(1000000000.0) where metric.name == "container.cpu.usage"
           # Agent V2's kubelet check runs every 40 seconds and sends these counters as monotonic counts.
           - scale_metric(40.0) where IsMatch(metric.name, "^kubernetes[.]kubelet[.](evictions|pleg[.]discard_events|cpu_manager[.]pinning_(errors|requests)_total)$")
-          - scale_metric(1000000.0) where metric.name == "kubernetes.kubelet.network_plugin.latency.sum"
           - scale_metric(1000000.0) where metric.name == "kubernetes.kubelet.pod.start.duration.sum"
           - scale_metric(1000000.0) where metric.name == "kubernetes.kubelet.pod.worker.duration.sum"
           - scale_metric(1000000.0) where metric.name == "kubernetes.kubelet.pod.worker.start.duration.sum"
           - scale_metric(1000000.0) where metric.name == "kubernetes.kubelet.runtime.operations.duration.sum"
           - set(metric.name, "kubernetes.ephemeral_storage.usage") where metric.name == "k8s.pod.filesystem.usage"
+          - set(metric.name, "kubernetes.node.filesystem.usage") where metric.name == "k8s.node.filesystem.usage"
+          # Agent V2 reports the kubelet and runtime system containers, CPU in nanocores.
+          - set(metric.name, "kubernetes.kubelet.cpu.usage") where metric.name == "k8s.node.system_container.cpu.usage" and resource.attributes["k8s.node.system_container.name"] == "kubelet"
+          - set(metric.name, "kubernetes.runtime.cpu.usage") where metric.name == "k8s.node.system_container.cpu.usage" and resource.attributes["k8s.node.system_container.name"] == "runtime"
+          - set(metric.name, "kubernetes.kubelet.memory.usage") where metric.name == "k8s.node.system_container.memory.usage" and resource.attributes["k8s.node.system_container.name"] == "kubelet"
+          - set(metric.name, "kubernetes.runtime.memory.usage") where metric.name == "k8s.node.system_container.memory.usage" and resource.attributes["k8s.node.system_container.name"] == "runtime"
+          - scale_metric(1000000000.0) where IsMatch(metric.name, "^kubernetes[.](kubelet|runtime)[.]cpu[.]usage$")
           # Agent V2 tags a PVC's volume stats with the tags of a Pod that mounts it.
           - set(metric.name, "kubernetes.kubelet.volume.stats.available_bytes") where metric.name == "k8s.volume.available" and resource.attributes["k8s.persistentvolumeclaim.name"] != nil
           - set(metric.name, "kubernetes.kubelet.volume.stats.capacity_bytes") where metric.name == "k8s.volume.capacity" and resource.attributes["k8s.persistentvolumeclaim.name"] != nil
@@ -460,6 +515,7 @@ processors:
           - copy_metric(name="system.cpu.iowait") where metric.name == "system.cpu.utilization"
           - copy_metric(name="system.cpu.system") where metric.name == "system.cpu.utilization"
           - copy_metric(name="system.cpu.user") where metric.name == "system.cpu.utilization"
+          - copy_metric(name="system.cpu.stolen") where metric.name == "system.cpu.utilization"
           - set(metric.name, "system.load.norm.1") where metric.name == "system.cpu.load_average.1m"
           - set(metric.name, "system.load.norm.5") where metric.name == "system.cpu.load_average.5m"
           - set(metric.name, "system.load.norm.15") where metric.name == "system.cpu.load_average.15m"
@@ -472,14 +528,28 @@ processors:
           - copy_metric(name="system.swap.total") where metric.name == "system.paging.usage"
           - copy_metric(name="system.io.rkb_s") where metric.name == "system.disk.io"
           - copy_metric(name="system.io.wkb_s") where metric.name == "system.disk.io"
+          - copy_metric(name="system.io.r_s") where metric.name == "system.disk.operations"
+          - copy_metric(name="system.io.w_s") where metric.name == "system.disk.operations"
+          - set(metric.name, "system.io.avg_q_sz") where metric.name == "system.disk.weighted_io_time"
+          - set(metric.name, "system.io.util") where metric.name == "system.disk.io_time"
+          - copy_metric(name="system.disk.total") where metric.name == "system.filesystem.usage"
+          - copy_metric(name="system.disk.used") where metric.name == "system.filesystem.usage"
+          - copy_metric(name="system.disk.free") where metric.name == "system.filesystem.usage"
+          - copy_metric(name="system.disk.utilized") where metric.name == "system.filesystem.utilization"
+          - copy_metric(name="system.disk.in_use") where metric.name == "system.filesystem.utilization"
+          - copy_metric(name="system.fs.inodes.total") where metric.name == "system.filesystem.inodes.usage"
+          - copy_metric(name="system.fs.inodes.used") where metric.name == "system.filesystem.inodes.usage"
+          - copy_metric(name="system.fs.inodes.free") where metric.name == "system.filesystem.inodes.usage"
       # Agent V2's container check names block devices by kernel name.
       - context: datapoint
         statements:
           - replace_pattern(attributes["device"], "^/dev/", "") where IsMatch(metric.name, "^container[.]io[.]")
           - set(attributes["device_name"], attributes["device"]) where IsMatch(metric.name, "^container[.]io[.]") and attributes["device"] != nil
-          # Agent V2 converts kubelet histogram bucket bounds to microseconds and formats them with %f.
-          - set(attributes["upper_bound"], Format("%f", [Double(attributes["le"]) * 1000000.0])) where IsMatch(metric.name, "^kubernetes[.]kubelet[.].+[.]count$") and attributes["le"] != nil
-          - delete_key(attributes, "le") where IsMatch(metric.name, "^kubernetes[.]kubelet[.].+[.]count$")
+          # Agent V2 converts the kubelet latency histograms' bucket bounds to microseconds and formats them with %f.
+          - set(attributes["upper_bound"], Format("%f", [Double(attributes["le"]) * 1000000.0])) where IsMatch(metric.name, "^kubernetes[.]kubelet[.](pod[.](start|worker|worker[.]start)|runtime[.]operations)[.]duration[.]count$") and attributes["le"] != nil
+          # It sends the other histograms' bounds unchanged; the Prometheus receiver formats them as Agent V2's parser does.
+          - set(attributes["upper_bound"], attributes["le"]) where IsMatch(metric.name, "^kubernetes[.](kubelet[.]pleg[.]relist_(duration|interval)|apiserver[.]certificate[.]expiration|rest[.]client[.]latency)[.]count$") and attributes["le"] != nil
+          - delete_key(attributes, "le") where IsMatch(metric.name, "^kubernetes[.](kubelet|apiserver|rest)[.].+[.]count$")
           # Agent V2 reports no network for host-network Pods; their Pod IP is the node IP.
           - set(attributes["sts.host_network"], true) where IsMatch(metric.name, "^kubernetes[.]network[.]") and resource.attributes["k8s.pod.ip"] == "127.0.0.1"
           # Agent V2 reports host totals: zero the states and directions a row does not count, then aggregate them away.
@@ -488,6 +558,7 @@ processors:
           - set(value_double, 0.0) where metric.name == "system.cpu.iowait" and attributes["state"] != "wait"
           - set(value_double, 0.0) where metric.name == "system.cpu.system" and attributes["state"] != "system" and attributes["state"] != "interrupt" and attributes["state"] != "softirq"
           - set(value_double, 0.0) where metric.name == "system.cpu.user" and attributes["state"] != "user" and attributes["state"] != "nice"
+          - set(value_double, 0.0) where metric.name == "system.cpu.stolen" and attributes["state"] != "steal"
           - set(value_double, 0.0) where metric.name == "system.mem.buffered" and attributes["state"] != "buffered"
           - set(value_double, 0.0) where metric.name == "system.mem.cached" and attributes["state"] != "cached"
           # With MemAvailable accounting off, used + buffered + cached is Agent V2's total minus free.
@@ -496,16 +567,39 @@ processors:
           - set(value_double, 0.0) where metric.name == "system.swap.total" and attributes["state"] != "used" and attributes["state"] != "free"
           - set(value_double, 0.0) where metric.name == "system.io.rkb_s" and attributes["direction"] != "read"
           - set(value_double, 0.0) where metric.name == "system.io.wkb_s" and attributes["direction"] != "write"
+          - set(value_double, 0.0) where metric.name == "system.io.r_s" and attributes["direction"] != "read"
+          - set(value_double, 0.0) where metric.name == "system.io.w_s" and attributes["direction"] != "write"
           - set(attributes["device_name"], attributes["device"]) where IsMatch(metric.name, "^system[.]io[.]") and attributes["device"] != nil
+          - set(value_double, Double(value_int)) where IsMatch(metric.name, "^system[.](disk|fs[.]inodes)[.](total|used|free)$")
+          # Agent V2 sends no inode rows for filesystems without inodes, such as btrfs and vfat; mark them for filter/contract.
+          - set(value_double, -1.0e18) where IsMatch(metric.name, "^system[.]fs[.]inodes[.]") and attributes["state"] == "used" and value_double == 0.0
+          - set(value_double, 0.0) where metric.name == "system.disk.used" and attributes["state"] != "used"
+          - set(value_double, 0.0) where metric.name == "system.disk.free" and attributes["state"] != "free"
+          - set(value_double, 0.0) where metric.name == "system.fs.inodes.used" and attributes["state"] != "used"
+          - set(value_double, 0.0) where metric.name == "system.fs.inodes.free" and attributes["state"] != "free" and value_double >= 0.0
+          - set(attributes["device_name"], attributes["device"]) where IsMatch(metric.name, "^system[.](disk[.](total|used|free|utilized|in_use)|fs[.]inodes[.](total|used|free))$") and attributes["device"] != nil
+          - replace_pattern(attributes["device_name"], "^.*/", "") where IsMatch(metric.name, "^system[.](disk[.](total|used|free|utilized|in_use)|fs[.]inodes[.](total|used|free))$")
       - context: metric
         statements:
-          - aggregate_on_attributes("mean", ["state"]) where IsMatch(metric.name, "^system[.]cpu[.](idle|iowait|system|user)$")
-          - aggregate_on_attributes("sum", []) where IsMatch(metric.name, "^system[.](cpu[.](idle|iowait|system|user)|mem[.](buffered|cached|used)|swap[.](free|total))$")
-          - aggregate_on_attributes("sum", ["device", "device_name"]) where IsMatch(metric.name, "^system[.]io[.][rw]kb_s$")
-          # Agent V2 units: percent, MiB and kB/s.
-          - scale_metric(100.0) where IsMatch(metric.name, "^system[.]cpu[.](idle|iowait|system|user)$")
+          - aggregate_on_attributes("mean", ["state"]) where IsMatch(metric.name, "^system[.]cpu[.](idle|iowait|stolen|system|user)$")
+          - aggregate_on_attributes("sum", []) where IsMatch(metric.name, "^system[.](cpu[.](idle|iowait|stolen|system|user)|mem[.](buffered|cached|used)|swap[.](free|total))$")
+          - aggregate_on_attributes("sum", ["device", "device_name"]) where IsMatch(metric.name, "^system[.]io[.]([rw]kb_s|[rw]_s)$")
+          - aggregate_on_attributes("sum", ["device", "device_name", "mountpoint"]) where IsMatch(metric.name, "^system[.](disk|fs[.]inodes)[.](total|used|free)$")
+          # Agent V2 tags partitions by device only, so the mounts of one filesystem are one series.
+          - aggregate_on_attributes("max", ["device", "device_name"]) where IsMatch(metric.name, "^system[.](disk[.](total|used|free|utilized|in_use)|fs[.]inodes[.](total|used|free))$")
+          # Agent V2 units: percent, MiB, kB/s and KiB.
+          - scale_metric(100.0) where IsMatch(metric.name, "^system[.]cpu[.](idle|iowait|stolen|system|user)$")
           - scale_metric(0.00000095367431640625) where IsMatch(metric.name, "^system[.](mem|swap)[.]")
           - scale_metric(0.0009765625) where IsMatch(metric.name, "^system[.]io[.][rw]kb_s$")
+          - scale_metric(0.0009765625) where IsMatch(metric.name, "^system[.]disk[.](total|used|free)$")
+          - scale_metric(100.0) where metric.name == "system.disk.utilized"
+          # Agent V2 divides the weighted IO time in ms per second by 1024 for the queue size.
+          - scale_metric(0.9765625) where metric.name == "system.io.avg_q_sz"
+          - scale_metric(100.0) where metric.name == "system.io.util"
+      # Agent V2's io check rounds its gauges to two decimals.
+      - context: datapoint
+        statements:
+          - set(value_double, Double(Int(value_double * 100.0 + 0.5)) / 100.0) where IsMatch(metric.name, "^system[.]io[.](avg_q_sz|util)$")
   cumulativetodelta:
     include:
       metrics:
@@ -523,7 +617,13 @@ processors:
         - container_network_receive_errors_total
         - container_network_transmit_errors_total
         - container_oom_events_total
+        - container_pressure_cpu_waiting_seconds_total
+        - container_pressure_io_waiting_seconds_total
+        - container_pressure_memory_waiting_seconds_total
         - system.disk.io
+        - system.disk.operations
+        - system.disk.weighted_io_time
+        - system.disk.io_time
         - kubernetes.kubelet.evictions
         - kubernetes.kubelet.pleg.discard_events
         - kubernetes.kubelet.cpu_manager.pinning_errors_total
@@ -546,7 +646,13 @@ processors:
       - container_network_receive_errors_total
       - container_network_transmit_errors_total
       - container_oom_events_total
+      - container_pressure_cpu_waiting_seconds_total
+      - container_pressure_io_waiting_seconds_total
+      - container_pressure_memory_waiting_seconds_total
       - system.disk.io
+      - system.disk.operations
+      - system.disk.weighted_io_time
+      - system.disk.io_time
       - kubernetes.kubelet.evictions
       - kubernetes.kubelet.pleg.discard_events
       - kubernetes.kubelet.cpu_manager.pinning_errors_total
@@ -602,8 +708,8 @@ processors:
       - context: metric
         statements:
           # Agent V2's host-level series carry no Pod tags, so no cluster label for vmagent to scope them by.
-          - delete_key(resource.attributes, "cluster_name") where IsMatch(metric.name, "^(system|kubernetes[.]slis|kubernetes[.]kubelet[.](cpu_manager|evictions|network_plugin|pleg|pod|runtime))([.]|$)")
-          - delete_key(resource.attributes, "k8s.cluster.name") where IsMatch(metric.name, "^(system|kubernetes[.]slis|kubernetes[.]kubelet[.](cpu_manager|evictions|network_plugin|pleg|pod|runtime))([.]|$)")
+          - delete_key(resource.attributes, "cluster_name") where IsMatch(metric.name, "^(system|kubernetes[.](slis|apiserver|rest|go_threads|go_goroutines|node|runtime)|kubernetes[.]kubelet[.](cpu|memory|cpu_manager|evictions|pleg|pod|runtime))([.]|$)")
+          - delete_key(resource.attributes, "k8s.cluster.name") where IsMatch(metric.name, "^(system|kubernetes[.](slis|apiserver|rest|go_threads|go_goroutines|node|runtime)|kubernetes[.]kubelet[.](cpu|memory|cpu_manager|evictions|pleg|pod|runtime))([.]|$)")
           - convert_sum_to_gauge() where metric.type == METRIC_DATA_TYPE_SUM
           - set(metric.unit, "")
   transform/podspec-cardinality:
@@ -622,11 +728,15 @@ processors:
     error_mode: ignore
     metrics:
       metric:
-        - 'not IsMatch(metric.name, "^(container[.]cpu[.]elapsed[.]periods|container[.]cpu[.]throttled|container[.]cpu[.]throttled[.]periods|container[.]cpu[.]usage|container[.]io[.]read|container[.]io[.]read[.]operations|container[.]io[.]write|container[.]io[.]write[.]operations|container[.]memory[.]cache|container[.]memory[.]kernel|container[.]memory[.]rss|container[.]memory[.]usage|container[.]pid[.]thread_count|kubernetes[.]kubelet[.]volume[.]stats[.]available_bytes|kubernetes[.]kubelet[.]volume[.]stats[.]capacity_bytes|kubernetes[.]kubelet[.]volume[.]stats[.]inodes|kubernetes[.]kubelet[.]volume[.]stats[.]inodes_used|kubernetes[.]kubelet[.]volume[.]stats[.]used_bytes|kubernetes[.]memory[.]limits|system[.]cpu[.]idle|system[.]cpu[.]iowait|system[.]cpu[.]system|system[.]cpu[.]user|system[.]io[.]rkb_s|system[.]io[.]wkb_s|system[.]load[.]norm[.]1|system[.]load[.]norm[.]15|system[.]load[.]norm[.]5|system[.]mem[.]buffered|system[.]mem[.]cached|system[.]mem[.]total|system[.]mem[.]usable|system[.]mem[.]used|system[.]swap[.]free|system[.]swap[.]total|container[.]memory[.]oom_events|container[.]memory[.]working_set|kubernetes[.]containers[.]last_state[.]terminated|kubernetes[.]containers[.]last_state[.]waiting|kubernetes[.]containers[.]running|kubernetes[.]containers[.]state[.]terminated|kubernetes[.]containers[.]state[.]waiting|kubernetes[.]ephemeral-storage[.]limits|kubernetes[.]ephemeral-storage[.]requests|kubernetes[.]ephemeral_storage[.]usage|kubernetes[.]kubelet[.]container[.]log_filesystem[.]used_bytes|kubernetes[.]kubelet[.]cpu_manager[.]pinning_errors_total|kubernetes[.]kubelet[.]cpu_manager[.]pinning_requests_total|kubernetes[.]kubelet[.]evictions|kubernetes[.]kubelet[.]network_plugin[.]latency[.]count|kubernetes[.]kubelet[.]network_plugin[.]latency[.]sum|kubernetes[.]kubelet[.]pleg[.]discard_events|kubernetes[.]kubelet[.]pleg[.]last_seen|kubernetes[.]kubelet[.]pod[.]start[.]duration[.]count|kubernetes[.]kubelet[.]pod[.]start[.]duration[.]sum|kubernetes[.]kubelet[.]pod[.]worker[.]duration[.]count|kubernetes[.]kubelet[.]pod[.]worker[.]duration[.]sum|kubernetes[.]kubelet[.]pod[.]worker[.]start[.]duration[.]count|kubernetes[.]kubelet[.]pod[.]worker[.]start[.]duration[.]sum|kubernetes[.]kubelet[.]runtime[.]errors|kubernetes[.]kubelet[.]runtime[.]operations|kubernetes[.]kubelet[.]runtime[.]operations[.]duration[.]count|kubernetes[.]kubelet[.]runtime[.]operations[.]duration[.]sum|kubernetes[.]kubelet[.]volume[.]stats[.]inodes_free|kubernetes[.]liveness_probe[.]failure[.]total|kubernetes[.]liveness_probe[.]success[.]total|kubernetes[.]liveness_probe[.]unknown[.]total|kubernetes[.]network[.]rx_bytes|kubernetes[.]network[.]rx_dropped|kubernetes[.]network[.]rx_errors|kubernetes[.]network[.]tx_bytes|kubernetes[.]network[.]tx_dropped|kubernetes[.]network[.]tx_errors|kubernetes[.]pod[.]resize[.]pending|kubernetes[.]pod[.]terminating[.]duration|kubernetes[.]pods[.]expired|kubernetes[.]pods[.]running|kubernetes[.]readiness_probe[.]failure[.]total|kubernetes[.]readiness_probe[.]success[.]total|kubernetes[.]readiness_probe[.]unknown[.]total|kubernetes[.]slis[.]kubernetes_healthcheck|kubernetes[.]slis[.]kubernetes_healthchecks_total|kubernetes[.]startup_probe[.]failure[.]total|kubernetes[.]startup_probe[.]success[.]total|kubernetes[.]startup_probe[.]unknown[.]total)$")'
+        - 'not IsMatch(metric.name, "^(container[.]cpu[.]elapsed[.]periods|container[.]cpu[.]throttled|container[.]cpu[.]throttled[.]periods|container[.]cpu[.]usage|container[.]io[.]read|container[.]io[.]read[.]operations|container[.]io[.]write|container[.]io[.]write[.]operations|container[.]memory[.]cache|container[.]memory[.]kernel|container[.]memory[.]rss|container[.]memory[.]usage|container[.]pid[.]thread_count|kubernetes[.]kubelet[.]volume[.]stats[.]available_bytes|kubernetes[.]kubelet[.]volume[.]stats[.]capacity_bytes|kubernetes[.]kubelet[.]volume[.]stats[.]inodes|kubernetes[.]kubelet[.]volume[.]stats[.]inodes_used|kubernetes[.]kubelet[.]volume[.]stats[.]used_bytes|kubernetes[.]memory[.]limits|system[.]cpu[.]idle|system[.]cpu[.]iowait|system[.]cpu[.]system|system[.]cpu[.]user|system[.]io[.]rkb_s|system[.]io[.]wkb_s|system[.]load[.]norm[.]1|system[.]load[.]norm[.]15|system[.]load[.]norm[.]5|system[.]mem[.]buffered|system[.]mem[.]cached|system[.]mem[.]total|system[.]mem[.]usable|system[.]mem[.]used|system[.]swap[.]free|system[.]swap[.]total|container[.]cpu[.]partial_stall|container[.]io[.]partial_stall|container[.]memory[.]oom_events|container[.]memory[.]partial_stall|container[.]memory[.]usage[.]peak|container[.]memory[.]working_set|container[.]pid[.]open_files|container[.]pid[.]thread_limit|system[.]cpu[.]stolen|system[.]disk[.]free|system[.]disk[.]in_use|system[.]disk[.]total|system[.]disk[.]used|system[.]disk[.]utilized|system[.]fs[.]inodes[.]free|system[.]fs[.]inodes[.]total|system[.]fs[.]inodes[.]used|system[.]io[.]avg_q_sz|system[.]io[.]r_s|system[.]io[.]util|system[.]io[.]w_s|kubernetes[.]apiserver[.]certificate[.]expiration[.]count|kubernetes[.]apiserver[.]certificate[.]expiration[.]sum|kubernetes[.]containers[.]last_state[.]terminated|kubernetes[.]containers[.]last_state[.]waiting|kubernetes[.]containers[.]running|kubernetes[.]containers[.]state[.]terminated|kubernetes[.]containers[.]state[.]waiting|kubernetes[.]ephemeral-storage[.]limits|kubernetes[.]ephemeral-storage[.]requests|kubernetes[.]ephemeral_storage[.]usage|kubernetes[.]go_goroutines|kubernetes[.]go_threads|kubernetes[.]kubelet[.]container[.]log_filesystem[.]used_bytes|kubernetes[.]kubelet[.]cpu[.]usage|kubernetes[.]kubelet[.]cpu_manager[.]pinning_errors_total|kubernetes[.]kubelet[.]cpu_manager[.]pinning_requests_total|kubernetes[.]kubelet[.]evictions|kubernetes[.]kubelet[.]memory[.]usage|kubernetes[.]kubelet[.]pleg[.]discard_events|kubernetes[.]kubelet[.]pleg[.]last_seen|kubernetes[.]kubelet[.]pleg[.]relist_duration[.]count|kubernetes[.]kubelet[.]pleg[.]relist_duration[.]sum|kubernetes[.]kubelet[.]pleg[.]relist_interval[.]count|kubernetes[.]kubelet[.]pleg[.]relist_interval[.]sum|kubernetes[.]kubelet[.]pod[.]start[.]duration[.]count|kubernetes[.]kubelet[.]pod[.]start[.]duration[.]sum|kubernetes[.]kubelet[.]pod[.]worker[.]duration[.]count|kubernetes[.]kubelet[.]pod[.]worker[.]duration[.]sum|kubernetes[.]kubelet[.]pod[.]worker[.]start[.]duration[.]count|kubernetes[.]kubelet[.]pod[.]worker[.]start[.]duration[.]sum|kubernetes[.]kubelet[.]runtime[.]errors|kubernetes[.]kubelet[.]runtime[.]operations|kubernetes[.]kubelet[.]runtime[.]operations[.]duration[.]count|kubernetes[.]kubelet[.]runtime[.]operations[.]duration[.]sum|kubernetes[.]kubelet[.]volume[.]stats[.]inodes_free|kubernetes[.]liveness_probe[.]failure[.]total|kubernetes[.]liveness_probe[.]success[.]total|kubernetes[.]liveness_probe[.]unknown[.]total|kubernetes[.]network[.]rx_bytes|kubernetes[.]network[.]rx_dropped|kubernetes[.]network[.]rx_errors|kubernetes[.]network[.]tx_bytes|kubernetes[.]network[.]tx_dropped|kubernetes[.]network[.]tx_errors|kubernetes[.]node[.]filesystem[.]usage|kubernetes[.]pod[.]resize[.]pending|kubernetes[.]pod[.]terminating[.]duration|kubernetes[.]pods[.]expired|kubernetes[.]pods[.]running|kubernetes[.]readiness_probe[.]failure[.]total|kubernetes[.]readiness_probe[.]success[.]total|kubernetes[.]readiness_probe[.]unknown[.]total|kubernetes[.]rest[.]client[.]latency[.]count|kubernetes[.]rest[.]client[.]latency[.]sum|kubernetes[.]rest[.]client[.]requests|kubernetes[.]runtime[.]cpu[.]usage|kubernetes[.]runtime[.]memory[.]usage|kubernetes[.]slis[.]kubernetes_healthcheck|kubernetes[.]slis[.]kubernetes_healthchecks_total|kubernetes[.]startup_probe[.]failure[.]total|kubernetes[.]startup_probe[.]success[.]total|kubernetes[.]startup_probe[.]unknown[.]total|system[.]uptime)$")'
       datapoint:
         # cAdvisor reports 0 kernel memory on cgroup v2; Agent V2 reads it from memory.stat instead.
         - 'metric.name == "container.memory.kernel" and value_double == 0.0'
+        # cAdvisor reports 0 where pids.max or memory.peak is unset; Agent V2 sends nothing.
+        - 'metric.name == "container.pid.thread_limit" and value_double == 0.0'
+        - 'metric.name == "container.memory.usage.peak" and value_double == 0.0'
         - 'attributes["sts.host_network"] == true'
+        - 'IsMatch(metric.name, "^system[.]fs[.]inodes[.]") and value_double < 0.0'
   transform/self-metrics:
     error_mode: ignore
     metric_statements:
