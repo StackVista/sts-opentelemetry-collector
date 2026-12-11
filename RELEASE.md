@@ -1,6 +1,12 @@
 # Release
 
-Create and push a Git tag matching `v*`.
+The Release workflow runs daily at 06:00 UTC. It publishes a patch from `main`
+after CI passes when the changes since the last release are limited to dependency
+and build-tool updates. Documentation alone does not trigger a release.
+
+For application changes, or to release immediately, run **Release** on `main`
+and select the version increment. Run it once after introducing the workflow to
+establish the baseline for scheduled releases. Direct tag pushes also work.
 
 ## Commands
 
@@ -23,8 +29,11 @@ Pushing a `v*` tag triggers `.github/workflows/build.yaml`, which:
 
 - builds the collector image
 - runs Trivy scans
-- publishes `quay.io/stackstate/sts-opentelemetry-collector:vX.Y.Z`
-- publishes the multi-platform manifest
+- publishes the multi-platform server (`vX.Y.Z`) and agent (`vX.Y.Z-agent`) images
+
+If publishing fails after creating a tag, rerun the CI run for that tag. If no
+run started, dispatch CI on the existing tag with
+`gh workflow run build.yaml --ref vX.Y.Z`.
 
 ## Test tags
 
