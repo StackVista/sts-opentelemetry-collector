@@ -91,10 +91,7 @@ func TestTraceToOtelTopology_UpdateComponentAndRelationMappings(t *testing.T) {
 	if component.Output.Required.Tags == nil {
 		component.Output.Required.Tags = &[]settingsproto.OtelTagMapping{}
 	}
-	*component.Output.Required.Tags = append(*component.Output.Required.Tags, settingsproto.OtelTagMapping{
-		Source: harness.AnyExpr(newVersion),
-		Target: "version",
-	})
+	*component.Output.Required.Tags = append(*component.Output.Required.Tags, settingsproto.NewValueTagMapping(harness.AnyExpr(newVersion), "version"))
 
 	// Relation: update dependency type
 	relation.Output.DependencyType = harness.StrExpr("'HIERARCHICAL'")
@@ -383,10 +380,7 @@ func otelComponentMappingSpec(otelInputResource settingsproto.OtelInputResource,
 					{Expression: `resource.attributes["k8s.pod.name"]`},
 				},
 				Tags: &[]settingsproto.OtelTagMapping{
-					{
-						Source: harness.AnyExpr(`resource.attributes["host.name"]`),
-						Target: "host",
-					},
+					settingsproto.NewValueTagMapping(harness.AnyExpr(`resource.attributes["host.name"]`), "host"),
 				},
 			},
 		},

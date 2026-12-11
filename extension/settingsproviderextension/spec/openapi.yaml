@@ -1382,39 +1382,64 @@ components:
 
     OtelTagMapping:
       x-stability: internal
-      type: object
-      description: Defines how a tag should be mapped from an input source to an output target, optionally using a regex pattern.
-      properties:
-        source:
-          $ref: "#/components/schemas/OtelAnyExpression"
-          description: When a `pattern` is specified the expression must return a Map, when no `pattern` is specified the expression must return a string.
-        target:
-          type: string
-          description: Name of the target tag key to which the value should be mapped.
-        pattern:
-          type: string
-          description: Optional regex pattern applied to the source value. Capturing groups can be referenced in the target (e.g., ${1}).
-      required:
-        - source
-        - target
+      description: Defines how tags are derived from the input. The server converts mappings without `kind` to one of these variants.
+      oneOf:
+        - $ref: "#/components/schemas/OtelValueMapping"
+        - $ref: "#/components/schemas/OtelEntriesMapping"
+      discriminator:
+        propertyName: kind
+        mapping:
+          value: "#/components/schemas/OtelValueMapping"
+          entries: "#/components/schemas/OtelEntriesMapping"
 
     OtelPropertyMapping:
       x-stability: internal
+      description: Defines how properties are derived from the input, the same way as tag mappings.
+      oneOf:
+        - $ref: "#/components/schemas/OtelValueMapping"
+        - $ref: "#/components/schemas/OtelEntriesMapping"
+      discriminator:
+        propertyName: kind
+        mapping:
+          value: "#/components/schemas/OtelValueMapping"
+          entries: "#/components/schemas/OtelEntriesMapping"
+
+    OtelValueMapping:
+      x-stability: internal
       type: object
-      description: Defines how a property should be mapped from an input source to an output target, optionally using a regex pattern.
+      description: Maps the value of `source` to the key `target`. Values are converted to strings.
       properties:
+        kind:
+          type: string
+          enum: [value]
         source:
           $ref: "#/components/schemas/OtelAnyExpression"
-          description: When a `pattern` is specified the expression must return a Map, when no `pattern` is specified the expression must return a string.
         target:
           type: string
-          description: Name of the target property key to which the value should be mapped.
-        pattern:
-          type: string
-          description: Optional regex pattern applied to the source value. Capturing groups can be referenced in the target (e.g., ${1}).
       required:
+        - kind
         - source
         - target
+
+    OtelEntriesMapping:
+      x-stability: internal
+      type: object
+      description: >
+        Maps each entry of the map returned by `source` whose key matches `keyPattern` (all entries when absent) to the key produced by
+        `targetTemplate` (the source key when absent). Values are converted to strings.
+      properties:
+        kind:
+          type: string
+          enum: [entries]
+        source:
+          $ref: "#/components/schemas/OtelAnyExpression"
+        keyPattern:
+          type: string
+        targetTemplate:
+          type: string
+      required:
+        - kind
+        - source
 
     OtelComponentMappingFieldMapping:
       x-stability: internal

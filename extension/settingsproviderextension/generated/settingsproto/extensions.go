@@ -104,3 +104,35 @@ func GetSettingType[T any]() (SettingType, error) {
 		return "", fmt.Errorf("unsupported type: %s", t.Name())
 	}
 }
+
+// NewValueTagMapping and the other mapping constructors build the tag and property mapping unions.
+func NewValueTagMapping(source OtelAnyExpression, target string) OtelTagMapping {
+	var m OtelTagMapping
+	mustSet(m.FromOtelValueMapping(OtelValueMapping{Source: source, Target: target}))
+	return m
+}
+
+func NewEntriesTagMapping(source OtelAnyExpression, keyPattern, targetTemplate *string) OtelTagMapping {
+	var m OtelTagMapping
+	mustSet(m.FromOtelEntriesMapping(OtelEntriesMapping{Source: source, KeyPattern: keyPattern, TargetTemplate: targetTemplate}))
+	return m
+}
+
+func NewValuePropertyMapping(source OtelAnyExpression, target string) OtelPropertyMapping {
+	var m OtelPropertyMapping
+	mustSet(m.FromOtelValueMapping(OtelValueMapping{Source: source, Target: target}))
+	return m
+}
+
+func NewEntriesPropertyMapping(source OtelAnyExpression, keyPattern, targetTemplate *string) OtelPropertyMapping {
+	var m OtelPropertyMapping
+	mustSet(m.FromOtelEntriesMapping(OtelEntriesMapping{Source: source, KeyPattern: keyPattern, TargetTemplate: targetTemplate}))
+	return m
+}
+
+// mustSet panics on the JSON encoding errors of the union setters, which cannot occur for these plain structs.
+func mustSet(err error) {
+	if err != nil {
+		panic(err)
+	}
+}

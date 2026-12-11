@@ -125,11 +125,7 @@ func TestExpressionRefManager_UpdateAndCurrent_ComponentAndRelation(t *testing.T
 
 			Required: &settingsproto.OtelComponentMappingFieldMapping{
 				Tags: &[]settingsproto.OtelTagMapping{
-					{
-						Source:  aExpr("span.attributes"),
-						Pattern: ptr("service.\\(.*)"),
-						Target:  "service.${1}",
-					},
+					settingsproto.NewEntriesTagMapping(aExpr("span.attributes"), ptr("service.\\(.*)"), ptr("service.${1}")),
 				},
 			},
 		},
@@ -153,16 +149,10 @@ func TestExpressionRefManager_UpdateAndCurrent_ComponentAndRelation(t *testing.T
 					Expression: "pick(log.body, ['metadata', 'spec'])",
 				},
 				Tags: &[]settingsproto.OtelTagMapping{
-					{
-						Source: aExpr("log.attributes['my-attr']"),
-						Target: "my-attr",
-					},
+					settingsproto.NewValueTagMapping(aExpr("log.attributes['my-attr']"), "my-attr"),
 				},
 				Properties: &[]settingsproto.OtelPropertyMapping{
-					{
-						Source: aExpr("log.attributes['my-property-attr']"),
-						Target: "my-property",
-					},
+					settingsproto.NewValuePropertyMapping(aExpr("log.attributes['my-property-attr']"), "my-property"),
 				},
 			},
 		},

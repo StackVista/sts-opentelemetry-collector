@@ -1541,6 +1541,7 @@ components:
         type:
           type: string
           x-go-type-name: PieChartDisplayType
+          x-go-name: DisplayType
           enum: ["pie", "donut"]
           description: Display as a pie or donut chart. Defaults to pie when omitted.
       required:

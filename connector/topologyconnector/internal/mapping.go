@@ -19,11 +19,21 @@ import (
 
 type Mapper struct {
 	regexCache *metrics.MeteredCache[string, *regexp.Regexp]
+	// Decoded tag and property mappings, keyed by their JSON, so that the hot path does not decode the mapping unions.
+	keyValueMappingCache *metrics.MeteredCache[string, KeyValueMapping]
 }
 
+// matchWholeKey stands in for an absent keyPattern, so that ${0} in a targetTemplate is the whole key.
+var matchWholeKey = regexp.MustCompile(`(?s)^.*$`)
+
 func NewMapper(ctx context.Context, tagRegexCacheSettings metrics.MeteredCacheSettings) *Mapper {
+	mappingCacheSettings := metrics.MeteredCacheSettings{
+		Size: tagRegexCacheSettings.Size,
+		TTL:  tagRegexCacheSettings.TTL,
+	}
 	return &Mapper{
-		regexCache: metrics.NewCache[string, *regexp.Regexp](ctx, tagRegexCacheSettings, nil),
+		regexCache:           metrics.NewCache[string, *regexp.Regexp](ctx, tagRegexCacheSettings, nil),
+		keyValueMappingCache: metrics.NewCache[string, KeyValueMapping](ctx, mappingCacheSettings, nil),
 	}
 }
 
@@ -169,7 +179,11 @@ func (me *Mapper) ResolveTagMappings(
 	evaluator ExpressionEvaluator,
 	evalCtx *ExpressionEvalContext,
 ) (map[string]string, []error) {
-	return me.resolveKeyValueMappings("OtelTagMapping", mappings, evaluator, evalCtx)
+	decoded := make([]keyValueMappingOrError, len(mappings))
+	for i, m := range mappings {
+		decoded[i].mapping, decoded[i].err = me.decodeCached(m)
+	}
+	return me.resolveKeyValueMappings("OtelTagMapping", decoded, evaluator, evalCtx)
 }
 
 func (me *Mapper) ResolvePropertyMappings(
@@ -177,43 +191,68 @@ func (me *Mapper) ResolvePropertyMappings(
 	evaluator ExpressionEvaluator,
 	evalCtx *ExpressionEvalContext,
 ) (map[string]string, []error) {
-	asTagMappings := make([]settingsproto.OtelTagMapping, len(mappings))
+	decoded := make([]keyValueMappingOrError, len(mappings))
 	for i, m := range mappings {
-		asTagMappings[i] = settingsproto.OtelTagMapping(m)
+		decoded[i].mapping, decoded[i].err = me.decodeCached(m)
 	}
-	return me.resolveKeyValueMappings("OtelPropertyMapping", asTagMappings, evaluator, evalCtx)
+	return me.resolveKeyValueMappings("OtelPropertyMapping", decoded, evaluator, evalCtx)
 }
 
-// resolveKeyValueMappings evaluates tag-shaped mappings; kind names the mapping type in errors.
+type keyValueMappingOrError struct {
+	mapping KeyValueMapping
+	err     error
+}
+
+func (me *Mapper) decodeCached(m keyValueMappingUnion) (KeyValueMapping, error) {
+	raw, err := m.MarshalJSON()
+	if err != nil {
+		return KeyValueMapping{}, err
+	}
+	if decoded, ok := me.keyValueMappingCache.Get(string(raw)); ok {
+		return decoded, nil
+	}
+	decoded, err := decodeKeyValueMapping(m)
+	if err != nil {
+		return KeyValueMapping{}, err
+	}
+	me.keyValueMappingCache.Add(string(raw), decoded)
+	return decoded, nil
+}
+
+// resolveKeyValueMappings evaluates tag and property mappings; kind names the mapping type in errors.
 func (me *Mapper) resolveKeyValueMappings(
 	kind string,
-	mappings []settingsproto.OtelTagMapping,
+	mappings []keyValueMappingOrError,
 	evaluator ExpressionEvaluator,
 	evalCtx *ExpressionEvalContext,
 ) (map[string]string, []error) {
-	tags := make(map[string]string)
+	result := make(map[string]string)
 	var errs []error
 
-	for _, m := range mappings {
-		if m.Pattern == nil {
+	for _, decoded := range mappings {
+		if decoded.err != nil {
+			errs = append(errs, fmt.Errorf("invalid %s: %w", kind, decoded.err))
+			continue
+		}
+		m := decoded.mapping
+		if !m.Entries {
 			val, err := evaluator.EvalAnyExpression(m.Source, evalCtx)
 			if err != nil {
 				errs = append(errs,
 					newCelEvaluationError("failed to evaluate %s source %q: %v", kind, m.Source.Expression, err))
 				continue
 			}
-			// Same conversion as pattern matches, so a pattern never changes which value types are accepted.
+			// Same conversion as for entries, so both variants accept the same value types.
 			strVal, stringifyErr := stringifyTagValue(val)
 			if stringifyErr != nil {
 				errs = append(errs,
 					newCelEvaluationError("%s source %q is not a string: %v", kind, m.Source.Expression, stringifyErr))
 				continue
 			}
-			tags[m.Target] = strVal
+			result[m.Target] = strVal
 			continue
 		}
 
-		// regex-based mapping requires map evaluation
 		resolvedMap, err := evaluator.EvalMapExpression(m.Source, evalCtx)
 		if err != nil {
 			errs = append(errs,
@@ -221,14 +260,18 @@ func (me *Mapper) resolveKeyValueMappings(
 			continue
 		}
 
-		re, ok := me.regexCache.Get(*m.Pattern)
-		if !ok {
-			re, err = regexp.Compile(*m.Pattern)
-			if err != nil {
-				errs = append(errs, fmt.Errorf("invalid %s regex pattern %q: %w", kind, *m.Pattern, err))
-				continue
+		re := matchWholeKey
+		if m.KeyPattern != nil {
+			var ok bool
+			re, ok = me.regexCache.Get(*m.KeyPattern)
+			if !ok {
+				re, err = regexp.Compile(*m.KeyPattern)
+				if err != nil {
+					errs = append(errs, fmt.Errorf("invalid %s regex pattern %q: %w", kind, *m.KeyPattern, err))
+					continue
+				}
+				me.regexCache.Add(*m.KeyPattern, re)
 			}
-			me.regexCache.Add(*m.Pattern, re)
 		}
 
 		// Sorted so that when several source keys map to the same target, the same one wins every time.
@@ -257,19 +300,22 @@ func (me *Mapper) resolveKeyValueMappings(
 				continue
 			}
 
-			// ExpandString accepts the "${1}" placeholders of the target as-is.
-			targetKey := string(re.ExpandString(nil, m.Target, key, matchIndexes))
+			targetKey := key
+			if m.TargetTemplate != nil {
+				// ExpandString accepts the "${1}" placeholders of the template as-is.
+				targetKey = string(re.ExpandString(nil, *m.TargetTemplate, key, matchIndexes))
+			}
 
 			// Preserve existing (explicit) keys
-			if _, exists := tags[targetKey]; exists {
+			if _, exists := result[targetKey]; exists {
 				continue
 			}
 
-			tags[targetKey] = strVal
+			result[targetKey] = strVal
 		}
 	}
 
-	return tags, errs
+	return result, errs
 }
 
 // MapRelation creates and returns a TopologyStreamRelation based on the provided

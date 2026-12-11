@@ -149,12 +149,16 @@ func (p *DefaultExpressionRefManager) collectRefsForComponentFieldMapping(
 		}
 		if componentFieldMapping.Tags != nil {
 			for _, tm := range *componentFieldMapping.Tags {
-				agg.walkAny(p.evaluator, tm.Source)
+				if decoded, err := internal.DecodeTagMapping(tm); err == nil {
+					agg.walkAny(p.evaluator, decoded.Source)
+				}
 			}
 		}
 		if componentFieldMapping.Properties != nil {
 			for _, pm := range *componentFieldMapping.Properties {
-				agg.walkAny(p.evaluator, pm.Source)
+				if decoded, err := internal.DecodePropertyMapping(pm); err == nil {
+					agg.walkAny(p.evaluator, decoded.Source)
+				}
 			}
 		}
 		if componentFieldMapping.Version != nil {

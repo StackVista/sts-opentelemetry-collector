@@ -1448,9 +1448,9 @@ type PieChart struct {
 	Decimals       *int              `json:"decimals,omitempty"`
 	Sort           *PieChartSort     `json:"sort,omitempty"`
 
-	// Type Display as a pie or donut chart. Defaults to pie when omitted.
-	Type *PieChartDisplayType `json:"type,omitempty"`
-	Unit *string              `json:"unit,omitempty"`
+	// DisplayType Display as a pie or donut chart. Defaults to pie when omitted.
+	DisplayType *PieChartDisplayType `json:"type,omitempty"`
+	Unit        *string              `json:"unit,omitempty"`
 }
 
 // PieChartType defines model for PieChart.Type.

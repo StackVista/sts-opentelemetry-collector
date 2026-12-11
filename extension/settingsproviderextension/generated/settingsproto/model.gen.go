@@ -711,6 +711,21 @@ func (e OtelComponentMappingType) Valid() bool {
 	}
 }
 
+// Defines values for OtelEntriesMappingKind.
+const (
+	Entries OtelEntriesMappingKind = "entries"
+)
+
+// Valid indicates whether the value is a known member of the OtelEntriesMappingKind enum.
+func (e OtelEntriesMappingKind) Valid() bool {
+	switch e {
+	case Entries:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for OtelInputSignal.
 const (
 	LOGS    OtelInputSignal = "LOGS"
@@ -741,6 +756,21 @@ const (
 func (e OtelRelationMappingType) Valid() bool {
 	switch e {
 	case OtelRelationMappingTypeOtelRelationMapping:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OtelValueMappingKind.
+const (
+	Value OtelValueMappingKind = "value"
+)
+
+// Valid indicates whether the value is a known member of the OtelValueMappingKind enum.
+func (e OtelValueMappingKind) Valid() bool {
+	switch e {
+	case Value:
 		return true
 	default:
 		return false
@@ -1691,6 +1721,21 @@ type OtelComponentMappingRank struct {
 	Specificity float64 `json:"specificity"`
 }
 
+// OtelEntriesMapping Maps each entry of the map returned by `source` whose key matches `keyPattern` (all entries when absent) to the key produced by `targetTemplate` (the source key when absent). Values are converted to strings.
+type OtelEntriesMapping struct {
+	KeyPattern *string                `json:"keyPattern,omitempty"`
+	Kind       OtelEntriesMappingKind `json:"kind"`
+
+	// Source An expression that can produce any type.
+	// Variables use it to store any type of value. For example, to store a boolean in a variable named  `inTestNamespace` assign
+	// it the expression `resource.attributes['service.namespace'] == 'test'`. The variable can now be used directly in the conditions like this: `vars.inTestNamespace`.
+	Source         OtelAnyExpression `json:"source"`
+	TargetTemplate *string           `json:"targetTemplate,omitempty"`
+}
+
+// OtelEntriesMappingKind defines model for OtelEntriesMapping.Kind.
+type OtelEntriesMappingKind string
+
 // OtelInput Combines input signals and conditional resource/scope/metric/span mappings.
 type OtelInput struct {
 	// Resource Defines the conditional mapping at the resource level.
@@ -1842,18 +1887,9 @@ type OtelMapping struct {
 	union json.RawMessage
 }
 
-// OtelPropertyMapping Defines how a property should be mapped from an input source to an output target, optionally using a regex pattern.
+// OtelPropertyMapping Defines how properties are derived from the input, the same way as tag mappings.
 type OtelPropertyMapping struct {
-	// Pattern Optional regex pattern applied to the source value. Capturing groups can be referenced in the target (e.g., ${1}).
-	Pattern *string `json:"pattern,omitempty"`
-
-	// Source An expression that can produce any type.
-	// Variables use it to store any type of value. For example, to store a boolean in a variable named  `inTestNamespace` assign
-	// it the expression `resource.attributes['service.namespace'] == 'test'`. The variable can now be used directly in the conditions like this: `vars.inTestNamespace`.
-	Source OtelAnyExpression `json:"source"`
-
-	// Target Name of the target property key to which the value should be mapped.
-	Target string `json:"target"`
+	union json.RawMessage
 }
 
 // OtelRelationMapping defines model for OtelRelationMapping.
@@ -1910,19 +1946,24 @@ type OtelStringExpression struct {
 	Expression string `json:"expression"`
 }
 
-// OtelTagMapping Defines how a tag should be mapped from an input source to an output target, optionally using a regex pattern.
+// OtelTagMapping Defines how tags are derived from the input. The server converts mappings without `kind` to one of these variants.
 type OtelTagMapping struct {
-	// Pattern Optional regex pattern applied to the source value. Capturing groups can be referenced in the target (e.g., ${1}).
-	Pattern *string `json:"pattern,omitempty"`
+	union json.RawMessage
+}
+
+// OtelValueMapping Maps the value of `source` to the key `target`. Values are converted to strings.
+type OtelValueMapping struct {
+	Kind OtelValueMappingKind `json:"kind"`
 
 	// Source An expression that can produce any type.
 	// Variables use it to store any type of value. For example, to store a boolean in a variable named  `inTestNamespace` assign
 	// it the expression `resource.attributes['service.namespace'] == 'test'`. The variable can now be used directly in the conditions like this: `vars.inTestNamespace`.
 	Source OtelAnyExpression `json:"source"`
-
-	// Target Name of the target tag key to which the value should be mapped.
-	Target string `json:"target"`
+	Target string            `json:"target"`
 }
+
+// OtelValueMappingKind defines model for OtelValueMapping.Kind.
+type OtelValueMappingKind string
 
 // OtelVariableMapping defines model for OtelVariableMapping.
 type OtelVariableMapping struct {
@@ -4080,6 +4121,208 @@ func (t OtelMapping) MarshalJSON() ([]byte, error) {
 }
 
 func (t *OtelMapping) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsOtelValueMapping returns the union data inside the OtelPropertyMapping as a OtelValueMapping
+func (t OtelPropertyMapping) AsOtelValueMapping() (OtelValueMapping, error) {
+	var body OtelValueMapping
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromOtelValueMapping overwrites any union data inside the OtelPropertyMapping as the provided OtelValueMapping
+func (t *OtelPropertyMapping) FromOtelValueMapping(v OtelValueMapping) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"value"}`))
+	t.union = b
+	return err
+}
+
+// MergeOtelValueMapping performs a merge with any union data inside the OtelPropertyMapping, using the provided OtelValueMapping
+func (t *OtelPropertyMapping) MergeOtelValueMapping(v OtelValueMapping) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"value"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsOtelEntriesMapping returns the union data inside the OtelPropertyMapping as a OtelEntriesMapping
+func (t OtelPropertyMapping) AsOtelEntriesMapping() (OtelEntriesMapping, error) {
+	var body OtelEntriesMapping
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromOtelEntriesMapping overwrites any union data inside the OtelPropertyMapping as the provided OtelEntriesMapping
+func (t *OtelPropertyMapping) FromOtelEntriesMapping(v OtelEntriesMapping) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"entries"}`))
+	t.union = b
+	return err
+}
+
+// MergeOtelEntriesMapping performs a merge with any union data inside the OtelPropertyMapping, using the provided OtelEntriesMapping
+func (t *OtelPropertyMapping) MergeOtelEntriesMapping(v OtelEntriesMapping) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"entries"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t OtelPropertyMapping) Discriminator() (string, error) {
+	var discriminator struct {
+		Discriminator string `json:"kind"`
+	}
+	err := json.Unmarshal(t.union, &discriminator)
+	return discriminator.Discriminator, err
+}
+
+func (t OtelPropertyMapping) ValueByDiscriminator() (interface{}, error) {
+	discriminator, err := t.Discriminator()
+	if err != nil {
+		return nil, err
+	}
+	switch discriminator {
+	case "entries":
+		return t.AsOtelEntriesMapping()
+	case "value":
+		return t.AsOtelValueMapping()
+	default:
+		return nil, errors.New("unknown discriminator value: " + discriminator)
+	}
+}
+
+func (t OtelPropertyMapping) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *OtelPropertyMapping) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsOtelValueMapping returns the union data inside the OtelTagMapping as a OtelValueMapping
+func (t OtelTagMapping) AsOtelValueMapping() (OtelValueMapping, error) {
+	var body OtelValueMapping
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromOtelValueMapping overwrites any union data inside the OtelTagMapping as the provided OtelValueMapping
+func (t *OtelTagMapping) FromOtelValueMapping(v OtelValueMapping) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"value"}`))
+	t.union = b
+	return err
+}
+
+// MergeOtelValueMapping performs a merge with any union data inside the OtelTagMapping, using the provided OtelValueMapping
+func (t *OtelTagMapping) MergeOtelValueMapping(v OtelValueMapping) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"value"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsOtelEntriesMapping returns the union data inside the OtelTagMapping as a OtelEntriesMapping
+func (t OtelTagMapping) AsOtelEntriesMapping() (OtelEntriesMapping, error) {
+	var body OtelEntriesMapping
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromOtelEntriesMapping overwrites any union data inside the OtelTagMapping as the provided OtelEntriesMapping
+func (t *OtelTagMapping) FromOtelEntriesMapping(v OtelEntriesMapping) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"entries"}`))
+	t.union = b
+	return err
+}
+
+// MergeOtelEntriesMapping performs a merge with any union data inside the OtelTagMapping, using the provided OtelEntriesMapping
+func (t *OtelTagMapping) MergeOtelEntriesMapping(v OtelEntriesMapping) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"entries"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t OtelTagMapping) Discriminator() (string, error) {
+	var discriminator struct {
+		Discriminator string `json:"kind"`
+	}
+	err := json.Unmarshal(t.union, &discriminator)
+	return discriminator.Discriminator, err
+}
+
+func (t OtelTagMapping) ValueByDiscriminator() (interface{}, error) {
+	discriminator, err := t.Discriminator()
+	if err != nil {
+		return nil, err
+	}
+	switch discriminator {
+	case "entries":
+		return t.AsOtelEntriesMapping()
+	case "value":
+		return t.AsOtelValueMapping()
+	default:
+		return nil, errors.New("unknown discriminator value: " + discriminator)
+	}
+}
+
+func (t OtelTagMapping) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *OtelTagMapping) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
