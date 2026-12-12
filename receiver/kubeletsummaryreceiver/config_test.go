@@ -1,0 +1,55 @@
+package kubeletsummaryreceiver //nolint:testpackage // Validates unexported defaults.
+
+import (
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/collector/confmap"
+)
+
+func TestDefaultConfig(t *testing.T) {
+	cfg, ok := createDefaultConfig().(*Config)
+	require.True(t, ok)
+	assert.Equal(t, authTypeServiceAccount, cfg.AuthType)
+	assert.Equal(t, 15*time.Second, cfg.CollectionInterval)
+	assert.Equal(t, 10*time.Second, cfg.Timeout)
+	assert.Empty(t, cfg.Endpoint)
+	assert.Empty(t, cfg.CAFile)
+	assert.False(t, cfg.InsecureSkipVerify)
+	require.NoError(t, cfg.Validate())
+}
+
+func TestConfigValidate(t *testing.T) {
+	for name, mutate := range map[string]func(*Config){
+		"unknown auth type":            func(c *Config) { c.AuthType = "tls" },
+		"zero interval":                func(c *Config) { c.CollectionInterval = 0 },
+		"negative timeout":             func(c *Config) { c.Timeout = -time.Second },
+		"endpoint with another scheme": func(c *Config) { c.Endpoint = "ftp://node:10250" },
+		"endpoint without a host":      func(c *Config) { c.Endpoint = "https://" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, _ := createDefaultConfig().(*Config)
+			mutate(cfg)
+			assert.Error(t, cfg.Validate())
+		})
+	}
+}
+
+func TestConfigUnmarshal(t *testing.T) {
+	cfg, _ := createDefaultConfig().(*Config)
+	require.NoError(t, confmap.NewFromStringMap(map[string]any{
+		"collection_interval":  "30s",
+		"endpoint":             "https://10.0.0.11:10250",
+		"auth_type":            "none",
+		"ca_file":              "/etc/kubelet/ca.crt",
+		"insecure_skip_verify": true,
+	}).Unmarshal(cfg))
+	require.NoError(t, cfg.Validate())
+	assert.Equal(t, 30*time.Second, cfg.CollectionInterval)
+	assert.Equal(t, "https://10.0.0.11:10250", cfg.Endpoint)
+	assert.Equal(t, authTypeNone, cfg.AuthType)
+	assert.Equal(t, "/etc/kubelet/ca.crt", cfg.CAFile)
+	assert.True(t, cfg.InsecureSkipVerify)
+}

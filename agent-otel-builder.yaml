@@ -41,6 +41,8 @@ receivers:
     path: ./receiver/k8sresourcereceiver
   - gomod: github.com/stackvista/sts-opentelemetry-collector/receiver/stsksmreceiver v0.0.0
     path: ./receiver/stsksmreceiver
+  - gomod: github.com/stackvista/sts-opentelemetry-collector/receiver/kubeletsummaryreceiver v0.0.0
+    path: ./receiver/kubeletsummaryreceiver
   - gomod: github.com/stackvista/sts-opentelemetry-collector/receiver/kubeletpodspecreceiver v0.0.0
     path: ./receiver/kubeletpodspecreceiver
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/k8sobjectsreceiver v0.166.0
@@ -59,6 +61,7 @@ processors:
   - gomod: go.opentelemetry.io/collector/processor/batchprocessor v0.166.0
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/k8sattributesprocessor v1.5.0
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/transformprocessor v0.166.0
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/metricsgenerationprocessor v0.166.0
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor v0.166.0
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/tailsamplingprocessor v0.166.0
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/cumulativetodeltaprocessor v0.166.0
