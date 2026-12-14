@@ -25,6 +25,13 @@ gets a fresh batch UUID and a UTC `IngestedAt` clock shared by its rows.
 `IngestedAt` records when the archive worker encoded the batch, after any queue
 wait. A replay can create another occurrence of the same records.
 
+The writer reuses a buffer of up to 512 projected rows and writes one Snappy-compressed
+Parquet file per archive batch. For `ResourceStrings` it samples up to
+16 string attributes at each of up to 64 record positions spread across the input,
+skipping excluded records and credential keys. It chooses
+dictionary encoding for keys and values independently when repeated strings
+in the sample save enough bytes to cover the estimated dictionary overhead.
+
 The archive excludes Cluster Observer object and snapshot records identified by
 the receiver scope, event domain and record attributes. An application EventName
 alone never excludes a log. Kubernetes Event objects remain eligible for upstream

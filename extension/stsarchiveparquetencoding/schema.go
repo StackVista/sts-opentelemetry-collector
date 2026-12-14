@@ -1,11 +1,8 @@
 package stsarchiveparquetencoding
 
 import (
-	"bytes"
-	"errors"
 	"strings"
 
-	"github.com/parquet-go/parquet-go"
 	"github.com/stackvista/sts-opentelemetry-collector/exporter/clickhousestsexporter/logfields"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
@@ -231,16 +228,4 @@ func (row *archiveRow) setRecord(record plog.LogRecord, ordinal int64) error {
 		row.TimestampSource = "missing"
 	}
 	return nil
-}
-
-func encodeRows(rows []archiveRow) ([]byte, error) {
-	var output bytes.Buffer
-	if err := parquet.Write(&output, rows, parquet.MaxRowsPerRowGroup(int64(len(rows)))); err != nil {
-		return nil, errors.New("cannot encode archive Parquet")
-	}
-	file, err := parquet.OpenFile(bytes.NewReader(output.Bytes()), int64(output.Len()))
-	if err != nil || file.NumRows() != int64(len(rows)) {
-		return nil, errors.New("archive Parquet verification failed")
-	}
-	return output.Bytes(), nil
 }

@@ -195,6 +195,66 @@ func TestRowsKeepTheirOwnResourceAndScope(t *testing.T) {
 	}
 }
 
+func TestChunkedArchive(t *testing.T) {
+	logs := plog.NewLogs()
+	for group, count := range []int{archiveChunkSize - 1, archiveChunkSize + 2} {
+		resource := logs.ResourceLogs().AppendEmpty()
+		resource.Resource().Attributes().PutInt("group", int64(group))
+		scope := resource.ScopeLogs().AppendEmpty()
+		scope.Scope().SetName(observerScope)
+		for i := range count {
+			record := scope.LogRecords().AppendEmpty()
+			record.Attributes().PutInt("index", int64(i))
+		}
+		boundary := scope.LogRecords().AppendEmpty()
+		boundary.SetEventName("KubernetesSnapshotBoundary")
+		boundary.Attributes().PutStr("event.domain", "k8s")
+		boundary.Attributes().PutStr("k8s.snapshot.boundary", "end")
+	}
+	data, err := (parquetEncoding{}).MarshalLogs(logs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := parquet.OpenFile(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(file.RowGroups()) != 1 {
+		t.Fatalf("got %d row groups", len(file.RowGroups()))
+	}
+	rows, err := parquet.Read[archiveRow](bytes.NewReader(data), int64(len(data)))
+	if err != nil || len(rows) != 2*archiveChunkSize+1 {
+		t.Fatalf("decoded %d rows: %v", len(rows), err)
+	}
+	for i, row := range rows {
+		group, index := 0, i
+		if i >= archiveChunkSize-1 {
+			group, index = 1, i-(archiveChunkSize-1)
+		}
+		if row.Ordinal != int64(i) || row.Ints["index"] != int64(index) || row.ResourceInts["group"] != int64(group) || row.BatchID != rows[0].BatchID || row.IngestedAt != rows[0].IngestedAt {
+			t.Fatalf("incorrect context or record at row %d", i)
+		}
+	}
+}
+
+func TestErrorAfterFirstChunk(t *testing.T) {
+	logs := plog.NewLogs()
+	records := logs.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords()
+	for range archiveChunkSize {
+		records.AppendEmpty()
+	}
+	const duplicate = `{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"attributes":[{"key":"x","value":{"intValue":"1"}},{"key":"x","value":{"intValue":"2"}}]}]}]}]}`
+	invalid, err := (&plog.JSONUnmarshaler{}).UnmarshalLogs([]byte(duplicate))
+	if err != nil {
+		t.Fatal(err)
+	}
+	invalid.ResourceLogs().MoveAndAppendTo(logs.ResourceLogs())
+	data, err := (parquetEncoding{}).MarshalLogs(logs)
+	if err == nil || data != nil {
+		t.Fatalf("invalid final row returned %d bytes and error %v", len(data), err)
+	}
+}
+
 func TestOriginalFieldsSurviveNormalization(t *testing.T) {
 	logs := plog.NewLogs()
 	rl := logs.ResourceLogs().AppendEmpty()
@@ -211,7 +271,11 @@ func TestOriginalFieldsSurviveNormalization(t *testing.T) {
 		case "int":
 			a.PutInt("service.name", 17)
 		}
-		rows, err := projectRows(logs, "batch", 0)
+		data, err := (parquetEncoding{}).MarshalLogs(logs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows, err := parquet.Read[archiveRow](bytes.NewReader(data), int64(len(data)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -235,11 +299,10 @@ func TestQueryableParquetFixture(t *testing.T) {
 	record.Attributes().PutBool("sampled", true)
 	sl.Scope().Attributes().PutInt("revision", 3)
 	record.Body().SetStr("container started")
-	projected, err := projectRows(input, "00000000-0000-0000-0000-000000000001", 1796039999123456789)
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, err := encodeRows(projected[:1])
+	single := plog.NewLogRecordSlice()
+	record.CopyTo(single.AppendEmpty())
+	single.CopyTo(sl.LogRecords())
+	body, err := marshalLogs(input, "00000000-0000-0000-0000-000000000001", 1796039999123456789)
 	if err != nil {
 		t.Fatal(err)
 	}
