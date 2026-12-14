@@ -1,0 +1,263 @@
+{
+  "kind": "PodList",
+  "apiVersion": "v1",
+  "metadata": {},
+  "items": [
+    {
+      "metadata": {
+        "name": "web-0",
+        "namespace": "shop",
+        "uid": "uid-web",
+        "creationTimestamp": "2026-12-01T08:00:00Z",
+        "labels": {
+          "app.kubernetes.io/name": "web"
+        }
+      },
+      "spec": {
+        "nodeName": "worker-1",
+        "restartPolicy": "Always",
+        "containers": [
+          {
+            "name": "app",
+            "image": "registry.example.com/shop/app:1.0"
+          },
+          {
+            "name": "starting",
+            "image": "registry.example.com/shop/starting:1.0"
+          },
+          {
+            "name": "pending",
+            "image": "registry.example.com/shop/pending:1.0"
+          }
+        ],
+        "initContainers": [
+          {
+            "name": "init",
+            "image": "registry.example.com/shop/init:1.0"
+          }
+        ],
+        "ephemeralContainers": [
+          {
+            "name": "debug",
+            "image": "registry.example.com/tools/debug:1.0"
+          }
+        ]
+      },
+      "status": {
+        "phase": "Running",
+        "hostIP": "10.0.0.11",
+        "podIP": "10.244.1.7",
+        "qosClass": "BestEffort",
+        "startTime": "2026-12-01T08:00:01Z",
+        "containerStatuses": [
+          {
+            "name": "app",
+            "image": "registry.example.com/shop/app:1.0",
+            "ready": true,
+            "restartCount": 0,
+            "state": {
+              "running": {
+                "startedAt": "2026-12-01T08:00:05Z"
+              }
+            },
+            "lastState": {},
+            "imageID": "sha256:4c1e997385b8fb4ad4d1d3c7e5af7ff3f882e8ea2ef8f1a3c6b5e1ad1c1e9c2a",
+            "containerID": "containerd://3561ed308ee9"
+          },
+          {
+            "name": "starting",
+            "image": "registry.example.com/shop/starting:1.0",
+            "ready": false,
+            "restartCount": 0,
+            "state": {
+              "waiting": {
+                "reason": "ContainerCreating"
+              }
+            },
+            "lastState": {},
+            "imageID": ""
+          },
+          {
+            "name": "pending",
+            "image": "registry.example.com/shop/pending:1.0",
+            "ready": false,
+            "restartCount": 0,
+            "state": {
+              "waiting": {
+                "reason": "ContainerCreating"
+              }
+            },
+            "lastState": {}
+          }
+        ],
+        "initContainerStatuses": [
+          {
+            "name": "init",
+            "image": "registry.example.com/shop/init:1.0",
+            "ready": false,
+            "restartCount": 0,
+            "state": {
+              "terminated": {
+                "exitCode": 0,
+                "reason": "Completed",
+                "startedAt": "2026-12-01T08:00:01Z",
+                "finishedAt": "2026-12-01T08:00:04Z"
+              }
+            },
+            "lastState": {},
+            "imageID": "sha256:init",
+            "containerID": "containerd://32b62cb54fda"
+          }
+        ],
+        "ephemeralContainerStatuses": [
+          {
+            "name": "debug",
+            "image": "registry.example.com/tools/debug:1.0",
+            "ready": true,
+            "restartCount": 0,
+            "state": {
+              "running": {
+                "startedAt": "2026-12-01T08:00:05Z"
+              }
+            },
+            "lastState": {},
+            "imageID": "sha256:debug",
+            "containerID": "containerd://4307d16b956a"
+          }
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "name": "docker-0",
+        "namespace": "shop",
+        "uid": "uid-docker",
+        "creationTimestamp": "2026-12-01T08:00:00Z",
+        "labels": {
+          "app.kubernetes.io/name": "docker"
+        }
+      },
+      "spec": {
+        "nodeName": "worker-1",
+        "restartPolicy": "Always",
+        "containers": [
+          {
+            "name": "docker",
+            "image": "registry.example.com/shop/docker:1.0"
+          }
+        ]
+      },
+      "status": {
+        "phase": "Running",
+        "hostIP": "10.0.0.11",
+        "podIP": "10.244.1.7",
+        "qosClass": "BestEffort",
+        "startTime": "2026-12-01T08:00:01Z",
+        "containerStatuses": [
+          {
+            "name": "docker",
+            "image": "registry.example.com/shop/docker:1.0",
+            "ready": true,
+            "restartCount": 0,
+            "state": {
+              "running": {
+                "startedAt": "2026-12-01T08:00:05Z"
+              }
+            },
+            "lastState": {},
+            "imageID": "docker-pullable://registry.example.com/shop/docker@sha256:4c1e997385b8fb4ad4d1d3c7e5af7ff3f882e8ea2ef8f1a3c6b5e1ad1c1e9c2a",
+            "containerID": "containerd://745d2c302f67"
+          }
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "name": "containerd-0",
+        "namespace": "shop",
+        "uid": "uid-containerd",
+        "creationTimestamp": "2026-12-01T08:00:00Z",
+        "labels": {
+          "app.kubernetes.io/name": "containerd"
+        }
+      },
+      "spec": {
+        "nodeName": "worker-1",
+        "restartPolicy": "Always",
+        "containers": [
+          {
+            "name": "containerd",
+            "image": "registry.example.com/shop/containerd:1.0"
+          }
+        ]
+      },
+      "status": {
+        "phase": "Running",
+        "hostIP": "10.0.0.11",
+        "podIP": "10.244.1.7",
+        "qosClass": "BestEffort",
+        "startTime": "2026-12-01T08:00:01Z",
+        "containerStatuses": [
+          {
+            "name": "containerd",
+            "image": "registry.example.com/shop/containerd:1.0",
+            "ready": true,
+            "restartCount": 0,
+            "state": {
+              "running": {
+                "startedAt": "2026-12-01T08:00:05Z"
+              }
+            },
+            "lastState": {},
+            "imageID": "registry.example.com/shop/containerd@sha256:4c1e997385b8fb4ad4d1d3c7e5af7ff3f882e8ea2ef8f1a3c6b5e1ad1c1e9c2a",
+            "containerID": "containerd://3ebf1956502d"
+          }
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "name": "local-0",
+        "namespace": "shop",
+        "uid": "uid-local",
+        "creationTimestamp": "2026-12-01T08:00:00Z",
+        "labels": {
+          "app.kubernetes.io/name": "local"
+        }
+      },
+      "spec": {
+        "nodeName": "worker-1",
+        "restartPolicy": "Always",
+        "containers": [
+          {
+            "name": "local",
+            "image": "registry.example.com/shop/local:1.0"
+          }
+        ]
+      },
+      "status": {
+        "phase": "Running",
+        "hostIP": "10.0.0.11",
+        "podIP": "10.244.1.7",
+        "qosClass": "BestEffort",
+        "startTime": "2026-12-01T08:00:01Z",
+        "containerStatuses": [
+          {
+            "name": "local",
+            "image": "local:dev",
+            "ready": true,
+            "restartCount": 0,
+            "state": {
+              "running": {
+                "startedAt": "2026-12-01T08:00:05Z"
+              }
+            },
+            "lastState": {},
+            "imageID": "sha256:4c1e997385b8fb4ad4d1d3c7e5af7ff3f882e8ea2ef8f1a3c6b5e1ad1c1e9c2a",
+            "containerID": "containerd://dd2b1b4511c2"
+          }
+        ]
+      }
+    }
+  ]
+}
