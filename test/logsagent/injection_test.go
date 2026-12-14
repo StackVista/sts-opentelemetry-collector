@@ -207,7 +207,7 @@ func TestInjectedSignalFailureRecoversAfterCooldown(t *testing.T) {
 			control.release("signal")
 			for range 3 {
 				deliverFeature(t, f, p, target)
-				assertNoRestart(t, p)
+				assertNoRestart(t, p, 1)
 			}
 			bodies := f.appendRecords(0, 0, 1)
 			f.backend.waitBodies(mode, bodies, true)
@@ -223,7 +223,7 @@ func TestInjectedSignalFailureRecoversAfterCooldown(t *testing.T) {
 			}
 			for range 2 {
 				deliverFeature(t, f, p, target)
-				assertNoRestart(t, p)
+				assertNoRestart(t, p, 1)
 			}
 			if control.count("signal_attempt") != 1 {
 				t.Fatal("signal callback retried before three fresh observations")
@@ -233,8 +233,8 @@ func TestInjectedSignalFailureRecoversAfterCooldown(t *testing.T) {
 			control.wait("signal_attempt", 2)
 			assertOrdinaryDrain(t, p, true)
 			if len(stressEvents(p, "Logs capability restart request failed", "")) != 1 ||
-				len(stressEvents(p, "Logs capability restart requested", "")) != 1 {
-				t.Fatal("signal failure did not recover with exactly one real restart")
+				len(stressEvents(p, "Logs capability restart requested", "")) != 2 {
+				t.Fatal("signal failure did not recover with one failed and one successful restart request")
 			}
 			f.backend.assertRecords(mode, bodies, true)
 			f.backend.assertOnly(mode)
