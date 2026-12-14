@@ -16,6 +16,8 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
+
+	"github.com/stackvista/sts-opentelemetry-collector/common/kubelet"
 )
 
 const (
@@ -107,7 +109,7 @@ func pods(t *testing.T, specs ...[]string) []byte {
 func testConfig(k *fakeKubelet) *Config {
 	cfg, _ := createDefaultConfig().(*Config)
 	cfg.Endpoint = k.URL
-	cfg.AuthType = authTypeNone
+	cfg.AuthType = kubelet.AuthTypeNone
 	cfg.RefreshInterval = time.Hour
 	cfg.WaitForMetadata = true
 	return cfg
@@ -116,7 +118,9 @@ func testConfig(k *fakeKubelet) *Config {
 func startProcessor(t *testing.T, cfg *Config) (*imageIDProcessor, *observer.ObservedLogs) {
 	t.Helper()
 	core, logs := observer.New(zap.WarnLevel)
-	p := newImageIDProcessor(cfg, serviceAccountFiles{token: missingFile, ca: missingFile}, zap.New(core))
+	p := newImageIDProcessor(cfg, kubelet.ServiceAccount{}, zap.New(core))
+	// The tests read every refresh; the shared response cache has its own tests.
+	p.maxAge = 0
 	require.NoError(t, p.start(context.Background(), componenttest.NewNopHost()))
 	t.Cleanup(func() { require.NoError(t, p.shutdown(context.Background())) })
 	return p, logs
@@ -279,7 +283,7 @@ func TestStartTimesOutWaitingForMetadata(t *testing.T) {
 	cfg := testConfig(k)
 	cfg.WaitForMetadataTimeout = 100 * time.Millisecond
 	core, logs := observer.New(zap.WarnLevel)
-	p := newImageIDProcessor(cfg, serviceAccountFiles{}, zap.New(core))
+	p := newImageIDProcessor(cfg, kubelet.ServiceAccount{}, zap.New(core))
 	t.Cleanup(func() { require.NoError(t, p.shutdown(context.Background())) })
 	err := p.start(context.Background(), componenttest.NewNopHost())
 	require.ErrorContains(t, err, "timed out")

@@ -2,31 +2,17 @@ package k8simageidprocessor
 
 import (
 	"errors"
-	"fmt"
-	"net/url"
 	"time"
-)
 
-const (
-	authTypeServiceAccount = "serviceAccount"
-	authTypeNone           = "none"
+	"github.com/stackvista/sts-opentelemetry-collector/common/kubelet"
 )
 
 // Config configures the container image ID processor. The kubelet settings
 // match kubeletpodspec's.
 type Config struct {
-	// Endpoint is the kubelet URL. Empty uses https://$KUBE_NODE_IP:10250; a
-	// URL without a scheme gets https.
-	Endpoint string `mapstructure:"endpoint"`
-	// AuthType is serviceAccount, which sends the pod's service account token,
-	// or none.
-	AuthType string `mapstructure:"auth_type"`
-	// CAFile verifies the kubelet certificate, next to the system roots. With
-	// serviceAccount it defaults to the service account CA.
-	CAFile             string        `mapstructure:"ca_file"`
-	InsecureSkipVerify bool          `mapstructure:"insecure_skip_verify"`
-	Timeout            time.Duration `mapstructure:"timeout"`
-	RefreshInterval    time.Duration `mapstructure:"refresh_interval"`
+	kubelet.ClientConfig `mapstructure:",squash"`
+	Timeout              time.Duration `mapstructure:"timeout"`
+	RefreshInterval      time.Duration `mapstructure:"refresh_interval"`
 	// WaitForMetadata fails the start unless a /pods fetch succeeds within
 	// WaitForMetadataTimeout.
 	WaitForMetadata        bool          `mapstructure:"wait_for_metadata"`
@@ -35,19 +21,8 @@ type Config struct {
 }
 
 func (cfg *Config) Validate() error {
-	switch cfg.AuthType {
-	case authTypeServiceAccount, authTypeNone:
-	default:
-		return fmt.Errorf("auth_type must be %s or %s", authTypeServiceAccount, authTypeNone)
-	}
-	if cfg.Endpoint != "" {
-		u, err := url.Parse(withScheme(cfg.Endpoint))
-		if err != nil {
-			return fmt.Errorf("invalid endpoint: %w", err)
-		}
-		if (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-			return fmt.Errorf("endpoint %q must be an http or https URL", cfg.Endpoint)
-		}
+	if err := cfg.ClientConfig.Validate(); err != nil {
+		return err
 	}
 	if cfg.Timeout <= 0 {
 		return errors.New("timeout must be positive")

@@ -34,6 +34,10 @@ It needs the kubelet's `nodes/proxy` permission, or `nodes/pods` with
 fine-grained kubelet authorization. A failed read is logged as a warning and
 keeps the Pods from the last successful read.
 
+It shares its `/pods` reads with `kubeletpodspec` when both have the same
+connection settings and `timeout`: a response read less than half the
+`refresh_interval` ago, or a read in flight, is reused.
+
 ## Matching
 
 A resource gets `container.image.id` when it has `k8s.container.name` and no

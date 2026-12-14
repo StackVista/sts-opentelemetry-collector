@@ -11,6 +11,9 @@ import (
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/receiver/receivertest"
+
+	"github.com/stackvista/sts-opentelemetry-collector/common/kubelet"
+	"github.com/stackvista/sts-opentelemetry-collector/common/kubelet/kubelettest"
 )
 
 func TestFactory(t *testing.T) {
@@ -27,15 +30,16 @@ func TestFactory(t *testing.T) {
 func TestReceiverScrapesTheKubelet(t *testing.T) {
 	body, err := os.ReadFile("testdata/pods.json")
 	require.NoError(t, err)
-	srv := kubeletServer(t, string(body), testToken)
+	srv := kubelettest.NewServer(t, kubelet.PodsPath, string(body), kubelettest.Token)
 
 	factory := NewFactory()
 	cfg, _ := factory.CreateDefaultConfig().(*Config)
 	cfg.Endpoint = srv.URL
 	cfg.CollectionInterval = 10 * time.Millisecond
-	s := newPodScraper(cfg, serviceAccount(t, srv))
+	s := newPodScraper(cfg, kubelettest.ServiceAccount(t, srv.Server))
 	s.now = func() time.Time { return goldenNow }
 	require.NoError(t, s.start(context.Background(), componenttest.NewNopHost()))
+	t.Cleanup(func() { require.NoError(t, s.shutdown(context.Background())) })
 	md, err := s.scrape(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, podMetrics(fixturePods(t), goldenNow, cfg.PodExpirationDuration), md)
@@ -44,12 +48,12 @@ func TestReceiverScrapesTheKubelet(t *testing.T) {
 func TestReceiverSendsEachCollection(t *testing.T) {
 	body, err := os.ReadFile("testdata/pods.json")
 	require.NoError(t, err)
-	srv := kubeletServer(t, string(body), "")
+	srv := kubelettest.NewServer(t, kubelet.PodsPath, string(body), "")
 
 	factory := NewFactory()
 	cfg, _ := factory.CreateDefaultConfig().(*Config)
 	cfg.Endpoint = srv.URL
-	cfg.AuthType = authTypeNone
+	cfg.AuthType = kubelet.AuthTypeNone
 	cfg.InsecureSkipVerify = true
 	cfg.CollectionInterval = 10 * time.Millisecond
 	cfg.PodExpirationDuration = 0
@@ -64,13 +68,38 @@ func TestReceiverSendsEachCollection(t *testing.T) {
 }
 
 func TestScrapeRejectsInvalidJSON(t *testing.T) {
-	srv := kubeletServer(t, `{"items": [`, testToken)
+	srv := kubelettest.NewServer(t, kubelet.PodsPath, `{"items": [`, kubelettest.Token)
 	cfg, _ := createDefaultConfig().(*Config)
 	cfg.Endpoint = srv.URL
-	s := newPodScraper(cfg, serviceAccount(t, srv))
+	s := newPodScraper(cfg, kubelettest.ServiceAccount(t, srv.Server))
 	_, err := s.scrape(context.Background())
 	require.ErrorContains(t, err, "not started")
 	require.NoError(t, s.start(context.Background(), componenttest.NewNopHost()))
+	t.Cleanup(func() { require.NoError(t, s.shutdown(context.Background())) })
 	_, err = s.scrape(context.Background())
 	require.ErrorContains(t, err, "decode")
+}
+
+func TestReceiverSharesPodsWithOtherComponents(t *testing.T) {
+	body, err := os.ReadFile("testdata/pods.json")
+	require.NoError(t, err)
+	srv := kubelettest.NewServer(t, kubelet.PodsPath, string(body), kubelettest.Token)
+	sa := kubelettest.ServiceAccount(t, srv.Server)
+
+	cfg, _ := createDefaultConfig().(*Config)
+	cfg.Endpoint = srv.URL
+	s := newPodScraper(cfg, sa)
+	require.NoError(t, s.start(context.Background(), componenttest.NewNopHost()))
+	t.Cleanup(func() { require.NoError(t, s.shutdown(context.Background())) })
+	_, err = s.scrape(context.Background())
+	require.NoError(t, err)
+
+	other, err := kubelet.AcquireShared(cfg.ClientConfig, sa, cfg.Timeout)
+	require.NoError(t, err)
+	t.Cleanup(other.Release)
+	_, err = other.Get(context.Background(), kubelet.PodsPath, time.Minute)
+	require.NoError(t, err)
+	_, err = s.scrape(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), srv.Requests())
 }

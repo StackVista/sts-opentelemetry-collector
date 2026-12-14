@@ -10,6 +10,8 @@ import (
 	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/scraper"
 	"go.opentelemetry.io/collector/scraper/scraperhelper"
+
+	"github.com/stackvista/sts-opentelemetry-collector/common/kubelet"
 )
 
 const typeStr = "kubeletpodspec"
@@ -29,7 +31,7 @@ func createDefaultConfig() component.Config {
 	controller.Timeout = 10 * time.Second
 	return &Config{
 		ControllerConfig:      controller,
-		AuthType:              authTypeServiceAccount,
+		ClientConfig:          kubelet.NewDefaultClientConfig(),
 		PodExpirationDuration: 15 * time.Minute,
 	}
 }
@@ -44,8 +46,8 @@ func createMetricsReceiver(
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-	s := newPodScraper(cfg, defaultServiceAccountFiles())
-	scrp, err := scraper.NewMetrics(s.scrape, scraper.WithStart(s.start))
+	s := newPodScraper(cfg, kubelet.DefaultServiceAccount())
+	scrp, err := scraper.NewMetrics(s.scrape, scraper.WithStart(s.start), scraper.WithShutdown(s.shutdown))
 	if err != nil {
 		return nil, err
 	}

@@ -24,6 +24,10 @@ equivalent: kubeletstats reports usage, not the pod spec and state.
 
 It needs the kubelet's `nodes/proxy` permission, or `nodes/pods` with fine-grained kubelet authorization.
 
+It shares its `/pods` reads with `k8simageid` when both have the same
+connection settings and `timeout`: a response read less than half the
+`collection_interval` ago, or a read in flight, is reused.
+
 ## Series
 
 All are gauges without a unit; `reason` is the only data point attribute.
