@@ -240,9 +240,9 @@ func TestLogsToClickHouse_BatchesInserts(t *testing.T) {
 			return len(rows) == 1 && fmt.Sprint(rows[0]["n"]) == fmt.Sprint(requests*perRequest)
 		})
 
-	// Inserted rows become visible before ClickHouse records the insert's QueryFinish entry, so a
-	// single flush can still miss it.
-	insertsQuery := fmt.Sprintf(`SELECT count() AS n FROM system.query_log
+	// Inserted rows become visible before ClickHouse records the insert's QueryFinish entry, so poll
+	// until the logged inserts account for every row; otherwise a partial count passes trivially.
+	insertsQuery := fmt.Sprintf(`SELECT count() AS n, sum(written_rows) AS written FROM system.query_log
 		WHERE type = 'QueryFinish' AND query_kind = 'Insert' AND has(tables, '%s.otel_logs_v1')`, env.database)
 	var n int
 	require.Eventually(t, func() bool {
@@ -250,11 +250,11 @@ func TestLogsToClickHouse_BatchesInserts(t *testing.T) {
 			return false
 		}
 		inserts, err := env.clickHouse.Query(env.ctx, insertsQuery)
-		if err != nil || len(inserts) != 1 {
+		if err != nil || len(inserts) != 1 || fmt.Sprint(inserts[0]["written"]) != fmt.Sprint(requests*perRequest) {
 			return false
 		}
 		_, err = fmt.Sscan(fmt.Sprint(inserts[0]["n"]), &n)
-		return err == nil && n > 0
-	}, time.Minute, 500*time.Millisecond, "query_log must see the inserts for this assertion to mean anything")
+		return err == nil
+	}, time.Minute, 500*time.Millisecond, "query_log must account for every inserted row")
 	assert.Less(t, n, requests, "export requests are merged into fewer inserts")
 }
