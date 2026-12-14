@@ -9,22 +9,23 @@ import (
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/pdata/pmetric"
-	statsv1alpha1 "k8s.io/kubelet/pkg/apis/stats/v1alpha1"
+
+	"github.com/stackvista/sts-opentelemetry-collector/common/kubelet"
 )
 
 type summaryScraper struct {
 	cfg    *Config
-	sa     serviceAccountFiles
-	client *kubeletClient
+	sa     kubelet.ServiceAccount
+	client *kubelet.Client
 	now    func() time.Time
 }
 
-func newSummaryScraper(cfg *Config, sa serviceAccountFiles) *summaryScraper {
+func newSummaryScraper(cfg *Config, sa kubelet.ServiceAccount) *summaryScraper {
 	return &summaryScraper{cfg: cfg, sa: sa, now: time.Now}
 }
 
 func (s *summaryScraper) start(context.Context, component.Host) error {
-	client, err := newKubeletClient(s.cfg, s.sa)
+	client, err := kubelet.NewClient(s.cfg.ClientConfig, s.sa)
 	if err != nil {
 		return fmt.Errorf("cannot create the kubelet client: %w", err)
 	}
@@ -36,13 +37,13 @@ func (s *summaryScraper) scrape(ctx context.Context) (pmetric.Metrics, error) {
 	if s.client == nil {
 		return pmetric.NewMetrics(), errors.New("the kubelet client is not started")
 	}
-	body, err := s.client.summary(ctx)
+	body, err := s.client.Get(ctx, kubelet.SummaryPath)
 	if err != nil {
 		return pmetric.NewMetrics(), err
 	}
-	var summary statsv1alpha1.Summary
-	if err := json.Unmarshal(body, &summary); err != nil {
+	var sum summary
+	if err := json.Unmarshal(body, &sum); err != nil {
 		return pmetric.NewMetrics(), fmt.Errorf("cannot decode the kubelet stats summary: %w", err)
 	}
-	return summaryMetrics(&summary, s.now()), nil
+	return summaryMetrics(&sum, s.now()), nil
 }

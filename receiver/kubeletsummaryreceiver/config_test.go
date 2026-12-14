@@ -7,12 +7,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/confmap"
+
+	"github.com/stackvista/sts-opentelemetry-collector/common/kubelet"
 )
 
 func TestDefaultConfig(t *testing.T) {
 	cfg, ok := createDefaultConfig().(*Config)
 	require.True(t, ok)
-	assert.Equal(t, authTypeServiceAccount, cfg.AuthType)
+	assert.Equal(t, kubelet.AuthTypeServiceAccount, cfg.AuthType)
 	assert.Equal(t, 15*time.Second, cfg.CollectionInterval)
 	assert.Equal(t, 10*time.Second, cfg.Timeout)
 	assert.Empty(t, cfg.Endpoint)
@@ -49,7 +51,7 @@ func TestConfigUnmarshal(t *testing.T) {
 	require.NoError(t, cfg.Validate())
 	assert.Equal(t, 30*time.Second, cfg.CollectionInterval)
 	assert.Equal(t, "https://10.0.0.11:10250", cfg.Endpoint)
-	assert.Equal(t, authTypeNone, cfg.AuthType)
+	assert.Equal(t, kubelet.AuthTypeNone, cfg.AuthType)
 	assert.Equal(t, "/etc/kubelet/ca.crt", cfg.CAFile)
 	assert.True(t, cfg.InsecureSkipVerify)
 }

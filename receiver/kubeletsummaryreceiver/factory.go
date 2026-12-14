@@ -10,6 +10,8 @@ import (
 	"go.opentelemetry.io/collector/receiver"
 	"go.opentelemetry.io/collector/scraper"
 	"go.opentelemetry.io/collector/scraper/scraperhelper"
+
+	"github.com/stackvista/sts-opentelemetry-collector/common/kubelet"
 )
 
 const typeStr = "kubeletsummary"
@@ -29,7 +31,7 @@ func createDefaultConfig() component.Config {
 	controller.Timeout = 10 * time.Second
 	return &Config{
 		ControllerConfig: controller,
-		AuthType:         authTypeServiceAccount,
+		ClientConfig:     kubelet.NewDefaultClientConfig(),
 	}
 }
 
@@ -43,7 +45,7 @@ func createMetricsReceiver(
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-	s := newSummaryScraper(cfg, defaultServiceAccountFiles())
+	s := newSummaryScraper(cfg, kubelet.DefaultServiceAccount())
 	scrp, err := scraper.NewMetrics(s.scrape, scraper.WithStart(s.start))
 	if err != nil {
 		return nil, err

@@ -11,6 +11,9 @@ import (
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/receiver/receivertest"
+
+	"github.com/stackvista/sts-opentelemetry-collector/common/kubelet"
+	"github.com/stackvista/sts-opentelemetry-collector/common/kubelet/kubelettest"
 )
 
 func TestFactory(t *testing.T) {
@@ -27,11 +30,11 @@ func TestFactory(t *testing.T) {
 func TestReceiverScrapesTheKubelet(t *testing.T) {
 	body, err := os.ReadFile("testdata/summary.json")
 	require.NoError(t, err)
-	srv := kubeletServer(t, string(body), testToken)
+	srv := kubelettest.NewServer(t, kubelet.SummaryPath, string(body), kubelettest.Token)
 
 	cfg, _ := createDefaultConfig().(*Config)
 	cfg.Endpoint = srv.URL
-	s := newSummaryScraper(cfg, serviceAccount(t, srv))
+	s := newSummaryScraper(cfg, kubelettest.ServiceAccount(t, srv.Server))
 	s.now = testNow
 	require.NoError(t, s.start(context.Background(), componenttest.NewNopHost()))
 	md, err := s.scrape(context.Background())
@@ -43,12 +46,12 @@ func TestReceiverScrapesTheKubelet(t *testing.T) {
 func TestReceiverSendsEachCollection(t *testing.T) {
 	body, err := os.ReadFile("testdata/summary.json")
 	require.NoError(t, err)
-	srv := kubeletServer(t, string(body), "")
+	srv := kubelettest.NewServer(t, kubelet.SummaryPath, string(body), "")
 
 	factory := NewFactory()
 	cfg, _ := factory.CreateDefaultConfig().(*Config)
 	cfg.Endpoint = srv.URL
-	cfg.AuthType = authTypeNone
+	cfg.AuthType = kubelet.AuthTypeNone
 	cfg.InsecureSkipVerify = true
 	cfg.CollectionInterval = 10 * time.Millisecond
 	sink := new(consumertest.MetricsSink)
@@ -62,10 +65,10 @@ func TestReceiverSendsEachCollection(t *testing.T) {
 }
 
 func TestScrapeRejectsInvalidJSON(t *testing.T) {
-	srv := kubeletServer(t, `{"node": {`, testToken)
+	srv := kubelettest.NewServer(t, kubelet.SummaryPath, `{"node": {`, kubelettest.Token)
 	cfg, _ := createDefaultConfig().(*Config)
 	cfg.Endpoint = srv.URL
-	s := newSummaryScraper(cfg, serviceAccount(t, srv))
+	s := newSummaryScraper(cfg, kubelettest.ServiceAccount(t, srv.Server))
 	_, err := s.scrape(context.Background())
 	require.ErrorContains(t, err, "not started")
 	require.NoError(t, s.start(context.Background(), componenttest.NewNopHost()))

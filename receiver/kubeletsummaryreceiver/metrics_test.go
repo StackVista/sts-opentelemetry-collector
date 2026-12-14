@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
-	statsv1alpha1 "k8s.io/kubelet/pkg/apis/stats/v1alpha1"
 )
 
 const (
@@ -22,13 +21,13 @@ const (
 
 func testNow() time.Time { return time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC) }
 
-func fixtureSummary(t *testing.T, path string) *statsv1alpha1.Summary {
+func fixtureSummary(t *testing.T, path string) *summary {
 	t.Helper()
 	raw, err := os.ReadFile(path)
 	require.NoError(t, err)
-	var summary statsv1alpha1.Summary
-	require.NoError(t, json.Unmarshal(raw, &summary))
-	return &summary
+	var sum summary
+	require.NoError(t, json.Unmarshal(raw, &sum))
+	return &sum
 }
 
 // gauges checks the shape every series has and returns their values by name.
@@ -82,25 +81,25 @@ func TestFixturesMatchAgentV2(t *testing.T) {
 func TestMissingFields(t *testing.T) {
 	used, capacity := uint64(300), uint64(1200)
 	for name, tc := range map[string]struct {
-		node statsv1alpha1.NodeStats
+		node nodeStats
 		want map[string]float64
 	}{
-		"no runtime": {statsv1alpha1.NodeStats{}, map[string]float64{}},
+		"no runtime": {nodeStats{}, map[string]float64{}},
 		"no used bytes": {
-			statsv1alpha1.NodeStats{Runtime: &statsv1alpha1.RuntimeStats{ImageFs: &statsv1alpha1.FsStats{CapacityBytes: &capacity}}},
+			nodeStats{Runtime: &runtimeStats{ImageFs: &fsStats{CapacityBytes: &capacity}}},
 			map[string]float64{},
 		},
 		"no capacity": {
-			statsv1alpha1.NodeStats{Runtime: &statsv1alpha1.RuntimeStats{ImageFs: &statsv1alpha1.FsStats{UsedBytes: &used}}},
+			nodeStats{Runtime: &runtimeStats{ImageFs: &fsStats{UsedBytes: &used}}},
 			map[string]float64{metricImageFsUsage: 300},
 		},
 		"both": {
-			statsv1alpha1.NodeStats{Runtime: &statsv1alpha1.RuntimeStats{ImageFs: &statsv1alpha1.FsStats{UsedBytes: &used, CapacityBytes: &capacity}}},
+			nodeStats{Runtime: &runtimeStats{ImageFs: &fsStats{UsedBytes: &used, CapacityBytes: &capacity}}},
 			map[string]float64{metricImageFsUsage: 300, metricImageFsUsagePct: 0.25},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			md := summaryMetrics(&statsv1alpha1.Summary{Node: tc.node}, testNow())
+			md := summaryMetrics(&summary{Node: tc.node}, testNow())
 			assert.Equal(t, tc.want, gauges(t, md))
 		})
 	}

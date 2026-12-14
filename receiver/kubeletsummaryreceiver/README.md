@@ -25,6 +25,8 @@ The connection settings are kubeletpodspec's.
 
 It needs the kubelet's `nodes/stats` permission.
 
+Only `node.runtime.imageFs` is decoded from the summary.
+
 ## Series
 
 Double gauges without a unit, attributes or resource attributes: they are
