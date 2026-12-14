@@ -4,6 +4,7 @@ import (
 	"reflect"
 
 	"github.com/parquet-go/parquet-go"
+	"github.com/stackvista/sts-opentelemetry-collector/exporter/clickhousestsexporter/logfields"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 )
@@ -82,7 +83,7 @@ resources:
 				}
 				entries := 0
 				for key, value := range attrs.All() {
-					if value.Type() == pcommon.ValueTypeStr && !credentialKey(key) {
+					if value.Type() == pcommon.ValueTypeStr && !logfields.IsCredentialKey(key) {
 						keys.observe(key)
 						values.observe(value.Str())
 						entries++

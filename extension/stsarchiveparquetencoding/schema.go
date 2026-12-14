@@ -1,8 +1,6 @@
 package stsarchiveparquetencoding
 
 import (
-	"strings"
-
 	"github.com/stackvista/sts-opentelemetry-collector/exporter/clickhousestsexporter/logfields"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
@@ -111,19 +109,9 @@ func isObserverTopology(scope string, record plog.LogRecord) bool {
 	}
 }
 
-func credentialKey(key string) bool {
-	switch strings.ToLower(strings.ReplaceAll(key, "-", "_")) {
-	case "sts_api_key", "client_sts_api_key", "server_sts_api_key",
-		"authorization", "proxy_authorization", "sts_tenant", "x_api_key", "api_key":
-		return true
-	default:
-		return false
-	}
-}
-
 func sanitizeMap(attrs pcommon.Map) {
 	attrs.RemoveIf(func(key string, value pcommon.Value) bool {
-		if credentialKey(key) {
+		if logfields.IsCredentialKey(key) {
 			return true
 		}
 		sanitizeValue(value)
@@ -175,7 +163,7 @@ func (row *archiveRow) setResource(resource plog.ResourceLogs) error {
 	row.ResourceDroppedAttributesCount = resource.Resource().DroppedAttributesCount()
 	row.ResourceRef = ref
 	row.ServiceName = service
-	row.AuthScope = logfields.AuthScope(clean)
+	row.AuthScope = logfields.AuthScope(raw)
 	row.ResourceStrings, row.ResourceInts, row.ResourceDoubles = res.Strings, res.Ints, res.Doubles
 	row.ResourceBools, row.ResourceOther = res.Bools, res.Other
 	return nil

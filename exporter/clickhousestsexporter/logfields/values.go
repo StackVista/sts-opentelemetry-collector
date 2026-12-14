@@ -238,15 +238,53 @@ func appendLogResourceField(data []byte, value string) []byte {
 	return append(data, value...)
 }
 
-// AuthScope derives the Kubernetes authorization scopes stored with telemetry.
+// IsCredentialKey identifies transport credentials, including captured HTTP headers.
+func IsCredentialKey(key string) bool {
+	key = strings.ToLower(key)
+	if name, ok := strings.CutPrefix(key, "http.request.header."); ok {
+		key = name
+	} else if name, ok := strings.CutPrefix(key, "http.response.header."); ok {
+		key = name
+	}
+	switch strings.ReplaceAll(key, "-", "_") {
+	case "sts_api_key", "client_sts_api_key", "server_sts_api_key",
+		"authorization", "proxy_authorization", "sts_tenant", "x_api_key", "api_key":
+		return true
+	default:
+		return false
+	}
+}
+
+func containsCredential(value pcommon.Value) bool {
+	switch value.Type() {
+	case pcommon.ValueTypeMap:
+		for key, nested := range value.Map().All() {
+			if IsCredentialKey(key) || containsCredential(nested) {
+				return true
+			}
+		}
+	case pcommon.ValueTypeSlice:
+		for _, nested := range value.Slice().All() {
+			if containsCredential(nested) {
+				return true
+			}
+		}
+	default:
+	}
+	return false
+}
+
+// AuthScope derives access labels from the original resource. Redacting a name
+// before deriving a label could grant access under a different resource's name.
 func AuthScope(attrs pcommon.Map) []string {
 	cluster, ok := attrs.Get("k8s.cluster.name")
-	if !ok {
+	if !ok || containsCredential(cluster) {
 		return []string{}
 	}
-	result := []string{"k8s.cluster.name:" + cluster.AsString()}
-	if namespace, exists := attrs.Get("k8s.namespace.name"); exists {
-		result = append(result, "k8s.scope:"+cluster.AsString()+"/"+namespace.AsString())
+	name := cluster.AsString()
+	result := []string{"k8s.cluster.name:" + name}
+	if namespace, exists := attrs.Get("k8s.namespace.name"); exists && !containsCredential(namespace) {
+		result = append(result, "k8s.scope:"+name+"/"+namespace.AsString())
 	}
 	return result
 }

@@ -1,26 +1,70 @@
 # Log archive Parquet encoding
 
 The `stsarchiveparquet` extension encodes each batch of selected OTLP logs into
-one `archive-schema-v1` Parquet file. Enable the extension in the service and
-select it as the encoding for the `awss3` logs exporter:
+one `archive-schema-v1` Parquet file. For hot and cold ingestion together, use the
+`forward` connector to feed ClickHouse and a separate archive pipeline. Keep the
+existing OTLP receiver and ClickHouse exporter settings for your installation.
 
 ```yaml
+receivers:
+  otlp:
+    protocols:
+      grpc: {}
+      http: {}
+connectors:
+  forward: {}
+processors:
+  batch/logArchive:
+    timeout: 2s
+    send_batch_size: 512
+    send_batch_max_size: 512
 extensions:
   stsarchiveparquet: {}
 exporters:
+  clickhousests:
+    endpoint: tcp://clickhouse.example.org:9000
+    database: otel
+    create_resources_table: false
+    create_traces_table: false
   awss3/logs:
     encoding: stsarchiveparquet
     encoding_file_extension: parquet
+    sending_queue:
+      enabled: true
+      block_on_overflow: false
+      wait_for_result: false
     s3uploader:
       region: eu-west-1
       s3_bucket: example-log-archive
       s3_prefix: installations/example-installation/logs
+      s3_partition_timezone: UTC
+      s3_partition_format: "%Y-%m-%d/%H"
+      file_prefix: data-
+      unique_key_func_name: uuidv7
 service:
   extensions: [stsarchiveparquet]
+  pipelines:
+    logs:
+      receivers: [otlp]
+      exporters: [forward]
+    logs/hot:
+      receivers: [forward]
+      exporters: [clickhousests]
+    logs/archive:
+      receivers: [forward]
+      processors: [batch/logArchive]
+      exporters: [awss3/logs]
 ```
 
+The archive batch processor hands records to the S3 exporter asynchronously. If the
+S3 queue fills, the archive batch can be lost. The queue error stays in the archive
+pipeline, so it does not cause the OTLP client to retry logs already accepted by ClickHouse.
+
 The S3 exporter owns the sending queue, batching, object names and uploads.
-An empty or fully filtered batch produces no object. Each nonempty encoding
+An empty batch or one containing only filtered or rejected records produces no object.
+Invalid resource or scope attributes reject the eligible records in that group. Invalid record
+attributes or bodies reject that record. The `stsarchiveparquet.rejected_log_records` counter
+counts these rejections. Valid records in the same batch are still archived. Each nonempty encoding
 gets a fresh batch UUID and a UTC `IngestedAt` clock shared by its rows.
 `IngestedAt` records when the archive worker encoded the batch, after any queue
 wait. A replay can create another occurrence of the same records.
@@ -38,7 +82,11 @@ alone never excludes a log. Kubernetes Event objects remain eligible for upstrea
 event routing. The encoder removes `sts_api_key`, `client_sts_api_key`, `server_sts_api_key`,
 authorization/proxy authorization, API-key and transport tenant attributes
 recursively from resource, scope, record and structured body maps. Keys are
-case insensitive and hyphens normalize to underscores.
+case insensitive and hyphens normalize to underscores. The same credential names are removed
+under `http.request.header.` and `http.response.header.`. Hot and cold storage use the same text representation for cluster and namespace names,
+so numeric `42` and string `"42"` produce the same access label. If a structured namespace
+contains a credential key, only the cluster label is emitted. If the cluster contains one,
+neither label is emitted.
 
 ## Querying `archive-schema-v1`
 

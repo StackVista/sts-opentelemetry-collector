@@ -3,18 +3,23 @@ package stsarchiveparquetencoding
 
 import (
 	"bytes"
+	"context"
 	"math"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/parquet-go/parquet-go"
+	"github.com/stackvista/sts-opentelemetry-collector/exporter/clickhousestsexporter/logfields"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/extension"
 	"go.opentelemetry.io/collector/pdata/plog"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/metric/noop"
 )
 
 func fixtureLogs(t *testing.T) plog.Logs {
@@ -32,7 +37,11 @@ func fixtureLogs(t *testing.T) plog.Logs {
 
 func TestMarshalLogsPreservesTypedOTLP(t *testing.T) {
 	factory := NewFactory()
-	ext, err := factory.Create(t.Context(), extension.Settings{ID: component.NewID(factory.Type())}, factory.CreateDefaultConfig())
+	settings := extension.Settings{
+		ID:                component.NewID(factory.Type()),
+		TelemetrySettings: component.TelemetrySettings{MeterProvider: noop.NewMeterProvider()},
+	}
+	ext, err := factory.Create(t.Context(), settings, factory.CreateDefaultConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +80,7 @@ func TestMarshalLogsPreservesTypedOTLP(t *testing.T) {
 		}
 		for _, attrs := range []map[string]string{row.ResourceStrings, row.ScopeStrings, row.Strings} {
 			for key := range attrs {
-				if credentialKey(key) {
+				if logfields.IsCredentialKey(key) {
 					t.Fatal("persisted transport credential")
 				}
 			}
@@ -238,21 +247,129 @@ func TestChunkedArchive(t *testing.T) {
 	}
 }
 
-func TestErrorAfterFirstChunk(t *testing.T) {
+type rejectionCount struct {
+	noop.Int64Counter
+	total int64
+}
+
+func (c *rejectionCount) Add(_ context.Context, n int64, _ ...metric.AddOption) { c.total += n }
+
+func TestInvalidGroupsDoNotDiscardValidRecords(t *testing.T) {
+	const attrs = `"attributes":[{"key":"x","value":{"intValue":"1"}},{"key":"x","value":{"intValue":"2"}}]`
+	const invalid = `{"resourceLogs":[{"resource":{` + attrs + `},"scopeLogs":[{"logRecords":[{},{}]}]},
+ {"scopeLogs":[{"scope":{` + attrs + `},"logRecords":[{},{}]},{"logRecords":[{` + attrs + `},{}]}]}]}`
 	logs := plog.NewLogs()
 	records := logs.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords()
 	for range archiveChunkSize {
-		records.AppendEmpty()
+		records.AppendEmpty().Body().SetStr("before")
 	}
-	const duplicate = `{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"attributes":[{"key":"x","value":{"intValue":"1"}},{"key":"x","value":{"intValue":"2"}}]}]}]}]}`
-	invalid, err := (&plog.JSONUnmarshaler{}).UnmarshalLogs([]byte(duplicate))
+	mixed, err := (&plog.JSONUnmarshaler{}).UnmarshalLogs([]byte(invalid))
 	if err != nil {
 		t.Fatal(err)
 	}
-	invalid.ResourceLogs().MoveAndAppendTo(logs.ResourceLogs())
+	mixed.ResourceLogs().At(1).ScopeLogs().At(1).LogRecords().At(1).Body().SetStr("after")
+	mixed.ResourceLogs().MoveAndAppendTo(logs.ResourceLogs())
+	counter := &rejectionCount{}
+	data, err := (parquetEncoding{rejected: counter}).MarshalLogs(logs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := parquet.Read[archiveRow](bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != archiveChunkSize+1 || counter.total != 5 {
+		t.Fatalf("got %d valid and %d rejected records", len(rows), counter.total)
+	}
+	for i, row := range rows {
+		want := "before"
+		if i == archiveChunkSize {
+			want = "after"
+		}
+		if row.Ordinal != int64(i) || row.Body != want {
+			t.Fatalf("incorrect row %d", i)
+		}
+	}
+}
+
+func TestHeaderRedactionAndAuthorizationScope(t *testing.T) {
+	logs := plog.NewLogs()
+	for i := range 2 {
+		group := logs.ResourceLogs().AppendEmpty()
+		attrs := group.Resource().Attributes()
+		attrs.PutStr("k8s.cluster.name", "prod")
+		attrs.PutEmptyMap("k8s.namespace.name").PutStr("authorization", "secret")
+		if i == 0 {
+			attrs.PutEmptyMap("k8s.cluster.name").PutStr("authorization", "secret")
+		}
+		attrs.PutStr("HTTP.Request.Header.X-API-Key", "secret")
+		scope := group.ScopeLogs().AppendEmpty()
+		scope.Scope().Attributes().PutStr("http.response.header.Proxy-Authorization", "secret")
+		rec := scope.LogRecords().AppendEmpty()
+		rec.Attributes().PutEmptySlice("http.request.header.authorization").AppendEmpty().SetStr("secret")
+		body := rec.Body().SetEmptyMap()
+		body.PutStr("http.response.header.api-key", "secret")
+		body.PutStr("http.request.header.content-type", "text/plain")
+	}
 	data, err := (parquetEncoding{}).MarshalLogs(logs)
-	if err == nil || data != nil {
-		t.Fatalf("invalid final row returned %d bytes and error %v", len(data), err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := parquet.Read[archiveRow](bytes.NewReader(data), int64(len(data)))
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("read %d rows: %v", len(rows), err)
+	}
+	for i, row := range rows {
+		hot := logfields.AuthScope(logs.ResourceLogs().At(i).Resource().Attributes())
+		want := []string{}
+		if i == 1 {
+			want = []string{"k8s.cluster.name:prod"}
+		}
+		if !slices.Equal(hot, want) || !slices.Equal(row.AuthScope, want) {
+			t.Fatalf("hot %v cold %v, want %v", hot, row.AuthScope, want)
+		}
+		const wantBody = `{"kvlistValue":{"values":[{"key":"http.request.header.content-type","value":{"stringValue":"text/plain"}}]}}`
+		_, hasKey := row.ResourceStrings["HTTP.Request.Header.X-API-Key"]
+		if hasKey || len(row.ScopeStrings) != 0 || len(row.Other) != 0 || row.BodyOther != wantBody {
+			t.Fatalf("incorrect header redaction at row %d", i)
+		}
+	}
+}
+
+func TestArchiveScopeMatchesHotForNumericAndStructuredNames(t *testing.T) {
+	const clusterKey, nsKey = "k8s.cluster.name", "k8s.namespace.name"
+	tests := []struct {
+		name               string
+		cluster, namespace any
+		want               []string
+	}{
+		{"numeric namespace", "prod", int64(42), []string{"k8s.cluster.name:prod", "k8s.scope:prod/42"}},
+		{"text namespace", "prod", "42", []string{"k8s.cluster.name:prod", "k8s.scope:prod/42"}},
+		{"numeric cluster", int64(7), "api", []string{"k8s.cluster.name:7", "k8s.scope:7/api"}},
+		{"ordinary map", "prod", map[string]any{"name": "api"}, []string{"k8s.cluster.name:prod", `k8s.scope:prod/{"name":"api"}`}},
+		{"nested credential", "prod", []any{map[string]any{"http.request.header.authorization": "fixture"}}, []string{"k8s.cluster.name:prod"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := plog.NewLogs()
+			resource := logs.ResourceLogs().AppendEmpty()
+			attrs := resource.Resource().Attributes()
+			if err := attrs.FromRaw(map[string]any{clusterKey: tc.cluster, nsKey: tc.namespace}); err != nil {
+				t.Fatal(err)
+			}
+			resource.ScopeLogs().AppendEmpty().LogRecords().AppendEmpty()
+			data, err := (parquetEncoding{}).MarshalLogs(logs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows, err := parquet.Read[archiveRow](bytes.NewReader(data), int64(len(data)))
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("read %d rows: %v", len(rows), err)
+			}
+			if hot := logfields.AuthScope(attrs); !slices.Equal(hot, tc.want) || !slices.Equal(rows[0].AuthScope, tc.want) {
+				t.Fatalf("hot %v, cold %v, want %v", hot, rows[0].AuthScope, tc.want)
+			}
+		})
 	}
 }
 
@@ -338,7 +455,7 @@ func TestQueryableParquetFixture(t *testing.T) {
 	single := plog.NewLogRecordSlice()
 	record.CopyTo(single.AppendEmpty())
 	single.CopyTo(sl.LogRecords())
-	body, err := marshalLogs(input, "00000000-0000-0000-0000-000000000001", 1796039999123456789)
+	body, err := (parquetEncoding{}).marshalLogs(input, "00000000-0000-0000-0000-000000000001", 1796039999123456789)
 	if err != nil {
 		t.Fatal(err)
 	}
