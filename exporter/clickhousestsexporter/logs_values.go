@@ -122,16 +122,15 @@ func newLogResourceModel(resource pcommon.Resource) (*logResourceModel, error) {
 	if err != nil {
 		return nil, err
 	}
-	attrs, serviceName, err := logfields.NormalizeResource(resource.Attributes())
+	ref, serviceName, err := logfields.NormalizedResourceRef(resource.Attributes(), attributes)
 	if err != nil {
 		return nil, err
 	}
 	attributes.Strings["service.name"] = serviceName
-	ref := logfields.ResourceRef(attrs, attributes)
 	return &logResourceModel{
 		resourceRef: ref,
 		attributes:  attributes,
-		authScope:   logfields.AuthScope(attrs),
+		authScope:   logfields.AuthScope(resource.Attributes()),
 		serviceName: serviceName,
 	}, nil
 }

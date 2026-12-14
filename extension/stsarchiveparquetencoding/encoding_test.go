@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/parquet-go/parquet-go"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/extension"
@@ -252,6 +253,41 @@ func TestErrorAfterFirstChunk(t *testing.T) {
 	data, err := (parquetEncoding{}).MarshalLogs(logs)
 	if err == nil || data != nil {
 		t.Fatalf("invalid final row returned %d bytes and error %v", len(data), err)
+	}
+}
+
+func TestResourceRefMatchesHotBeforeRedaction(t *testing.T) {
+	logs := plog.NewLogs()
+	top := logs.ResourceLogs().AppendEmpty()
+	top.Resource().Attributes().PutStr("service.name", "api")
+	top.Resource().Attributes().PutStr("authorization", "synthetic")
+	top.ScopeLogs().AppendEmpty().LogRecords().AppendEmpty()
+
+	nested := logs.ResourceLogs().AppendEmpty()
+	entry := nested.Resource().Attributes().PutEmptySlice("context").AppendEmpty().SetEmptyMap()
+	entry.PutStr("X-Api-Key", "synthetic")
+	entry.PutStr("keep", "ok")
+	nested.ScopeLogs().AppendEmpty().LogRecords().AppendEmpty()
+
+	data, err := (parquetEncoding{}).MarshalLogs(logs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := parquet.Read[archiveRow](bytes.NewReader(data), int64(len(data)))
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("decoded %d rows: %v", len(rows), err)
+	}
+	// UUIDs from the hot exporter for the same two input resources.
+	for i, want := range []string{"dcd95b59-669e-a68a-0f7e-bd762f865b5d", "f6582884-ebab-50c4-5ea6-19c94238195d"} {
+		if got := uuid.UUID(rows[i].ResourceRef).String(); got != want {
+			t.Errorf("row %d ResourceRef = %s, hot ResourceRef = %s", i, got, want)
+		}
+	}
+	if !reflect.DeepEqual(rows[0].ResourceStrings, map[string]string{"service.name": "api"}) {
+		t.Error("unexpected top-level resource attributes after redaction")
+	}
+	if rows[1].ResourceOther["context"] != `{"arrayValue":{"values":[{"kvlistValue":{"values":[{"key":"keep","value":{"stringValue":"ok"}}]}}]}}` {
+		t.Error("unexpected nested resource attributes after redaction")
 	}
 }
 

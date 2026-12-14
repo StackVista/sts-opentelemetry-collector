@@ -151,20 +151,29 @@ func sanitizedAttributes(attrs pcommon.Map) pcommon.Map {
 }
 
 func (row *archiveRow) setResource(resource plog.ResourceLogs) error {
-	clean := sanitizedAttributes(resource.Resource().Attributes())
+	raw := resource.Resource().Attributes()
+	clean := sanitizedAttributes(raw)
 	res, err := logfields.EncodeAttributes(clean)
 	if err != nil {
 		return err
 	}
-	attrs, service, err := logfields.NormalizeResource(clean)
+	identityAttrs, identityFields := clean, res
+	// Redaction can remove top-level keys or change a structured value in Other.
+	if raw.Len() != clean.Len() || (len(res.Other) > 0 && !raw.Equal(clean)) {
+		// Duplicate credential keys can make the original resource inadmissible to hot storage.
+		if original, err := logfields.EncodeAttributes(raw); err == nil {
+			identityAttrs, identityFields = raw, original
+		}
+	}
+	ref, service, err := logfields.NormalizedResourceRef(identityAttrs, identityFields)
 	if err != nil {
 		// Preserve non-string service.name in its original typed map.
-		attrs, service = clean, "unknown_service"
+		ref, service = logfields.ResourceRef(clean, res), "unknown_service"
 	}
 	row.ResourceEntityRefs = entityRefs(resource.Resource())
 	row.ResourceSchemaURL = resource.SchemaUrl()
 	row.ResourceDroppedAttributesCount = resource.Resource().DroppedAttributesCount()
-	row.ResourceRef = logfields.ResourceRef(attrs, res)
+	row.ResourceRef = ref
 	row.ServiceName = service
 	row.AuthScope = logfields.AuthScope(clean)
 	row.ResourceStrings, row.ResourceInts, row.ResourceDoubles = res.Strings, res.Ints, res.Doubles

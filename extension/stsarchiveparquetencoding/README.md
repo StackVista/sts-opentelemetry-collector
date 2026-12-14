@@ -69,7 +69,9 @@ The fact columns follow `otel_logs_v1` in StackState's `OtelLogsSchema.scala`. T
 maps from `otel_logs_resources_v1` (`ResourceSchema.scala`) are stored inline with the
 `Resource` prefix. Maps preserve the supplied attributes after credential removal, including
 a missing, empty or non-string `service.name`. `ServiceName` supplies `unknown_service` in
-those cases. `ResourceRef` follows the hot writer's normalized hash for hot-admissible resources.
+those cases. For hot-admissible resources, `ResourceRef` uses the hot writer's normalized
+attributes before archive redaction. Earlier v1 files can have a different `ResourceRef`
+for resources whose attributes were redacted.
 
 `ResourceEntityRefs` stores each OTLP entity reference with its type, schema URL and key lists.
 `ResourceSchemaUrl`, `ScopeSchemaUrl`, `ResourceDroppedAttributesCount`,

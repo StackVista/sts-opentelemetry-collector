@@ -251,6 +251,14 @@ func AuthScope(attrs pcommon.Map) []string {
 	return result
 }
 
+func NormalizedResourceRef(attrs pcommon.Map, encoded Attributes) (uuid.UUID, string, error) {
+	normalized, service, err := NormalizeResource(attrs)
+	if err != nil {
+		return uuid.Nil, "", err
+	}
+	return ResourceRef(normalized, encoded), service, nil
+}
+
 func NormalizeResource(attrs pcommon.Map) (pcommon.Map, string, error) {
 	service, exists := attrs.Get("service.name")
 	if !exists || (service.Type() == pcommon.ValueTypeStr && service.Str() == "") {
