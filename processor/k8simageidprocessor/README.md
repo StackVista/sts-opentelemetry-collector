@@ -15,15 +15,24 @@ holds only `repo@sha256:` references, so containers whose `imageID` is a bare
 
 ## Configuration
 
+It reads the node's kubelet `/pods`, as Agent V2 does, rather than watching
+Pods through the API server. The kubelet settings match `kubeletpodspec`'s.
+
 | Key | Default | Description |
 |---|---|---|
-| `node_name` | required | Watch only the Pods on this node, usually `${env:KUBE_NODE_NAME}` |
-| `auth_type` | `serviceAccount` | `serviceAccount`, `kubeConfig` or `none`, as for k8sattributes |
-| `wait_for_metadata` | `false` | Fail to start unless the Pod cache syncs within `wait_for_metadata_timeout` |
+| `endpoint` | `https://$KUBE_NODE_IP:10250` | Kubelet URL; https is assumed without a scheme |
+| `auth_type` | `serviceAccount` | `serviceAccount` sends the pod's service account token, re-read as it rotates; `none` sends nothing |
+| `ca_file` | the service account CA with `serviceAccount` | CA for the kubelet certificate, next to the system roots |
+| `insecure_skip_verify` | `false` | Skip kubelet certificate verification |
+| `timeout` | `10s` | Timeout of one `/pods` request |
+| `refresh_interval` | `15s` | How often `/pods` is read |
+| `wait_for_metadata` | `false` | Fail to start unless a `/pods` read succeeds within `wait_for_metadata_timeout` |
 | `wait_for_metadata_timeout` | `10s` | |
-| `pod_delete_grace_period` | `120s` | How long a deleted Pod's image IDs stay available |
+| `pod_delete_grace_period` | `120s` | How long the image IDs of a Pod that left `/pods` stay available |
 
-It needs `get`, `list` and `watch` on `pods`.
+It needs the kubelet's `nodes/proxy` permission, or `nodes/pods` with
+fine-grained kubelet authorization. A failed read is logged as a warning and
+keeps the Pods from the last successful read.
 
 ## Matching
 

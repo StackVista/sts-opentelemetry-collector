@@ -2,7 +2,6 @@ package k8simageidprocessor //nolint:testpackage // Validates unexported default
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -12,33 +11,33 @@ import (
 	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/processor/processortest"
-	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/client-go/kubernetes"
-	"k8s.io/client-go/kubernetes/fake"
-	k8stesting "k8s.io/client-go/testing"
 )
 
 func TestDefaultConfig(t *testing.T) {
 	cfg, ok := createDefaultConfig().(*Config)
 	require.True(t, ok)
-	assert.Equal(t, authTypeServiceAccount, cfg.AuthType)
-	assert.Empty(t, cfg.NodeName)
-	assert.False(t, cfg.WaitForMetadata)
-	assert.Equal(t, 10*time.Second, cfg.WaitForMetadataTimeout)
-	assert.Equal(t, 120*time.Second, cfg.PodDeleteGracePeriod)
-	require.ErrorContains(t, cfg.Validate(), "node_name")
+	assert.Equal(t, &Config{
+		AuthType:               authTypeServiceAccount,
+		Timeout:                10 * time.Second,
+		RefreshInterval:        15 * time.Second,
+		WaitForMetadataTimeout: 10 * time.Second,
+		PodDeleteGracePeriod:   120 * time.Second,
+	}, cfg)
+	require.NoError(t, cfg.Validate())
 }
 
 func TestConfigValidate(t *testing.T) {
 	for name, mutate := range map[string]func(*Config){
-		"unknown auth type":     func(c *Config) { c.AuthType = "tls" },
-		"no node name":          func(c *Config) { c.NodeName = "" },
-		"negative wait timeout": func(c *Config) { c.WaitForMetadataTimeout = -time.Second },
-		"negative delete grace": func(c *Config) { c.PodDeleteGracePeriod = -time.Second },
+		"unknown auth type":            func(c *Config) { c.AuthType = "kubeConfig" },
+		"endpoint with another scheme": func(c *Config) { c.Endpoint = "ftp://node:10250" },
+		"endpoint without a host":      func(c *Config) { c.Endpoint = "https://" },
+		"zero timeout":                 func(c *Config) { c.Timeout = 0 },
+		"zero refresh interval":        func(c *Config) { c.RefreshInterval = 0 },
+		"negative wait timeout":        func(c *Config) { c.WaitForMetadataTimeout = -time.Second },
+		"negative delete grace":        func(c *Config) { c.PodDeleteGracePeriod = -time.Second },
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg, _ := createDefaultConfig().(*Config)
-			cfg.NodeName = testNode
 			require.NoError(t, cfg.Validate())
 			mutate(cfg)
 			assert.Error(t, cfg.Validate())
@@ -49,16 +48,24 @@ func TestConfigValidate(t *testing.T) {
 func TestConfigUnmarshal(t *testing.T) {
 	cfg, _ := createDefaultConfig().(*Config)
 	require.NoError(t, confmap.NewFromStringMap(map[string]any{
-		"auth_type":                 "kubeConfig",
-		"node_name":                 testNode,
+		"endpoint":                  "https://10.0.0.11:10250",
+		"auth_type":                 "none",
+		"ca_file":                   "/etc/kubelet/ca.crt",
+		"insecure_skip_verify":      true,
+		"timeout":                   "5s",
+		"refresh_interval":          "30s",
 		"wait_for_metadata":         true,
 		"wait_for_metadata_timeout": "30s",
 		"pod_delete_grace_period":   "0s",
 	}).Unmarshal(cfg))
 	require.NoError(t, cfg.Validate())
 	assert.Equal(t, &Config{
-		AuthType:               authTypeKubeConfig,
-		NodeName:               testNode,
+		Endpoint:               "https://10.0.0.11:10250",
+		AuthType:               authTypeNone,
+		CAFile:                 "/etc/kubelet/ca.crt",
+		InsecureSkipVerify:     true,
+		Timeout:                5 * time.Second,
+		RefreshInterval:        30 * time.Second,
 		WaitForMetadata:        true,
 		WaitForMetadataTimeout: 30 * time.Second,
 	}, cfg)
@@ -69,29 +76,22 @@ func TestFactory(t *testing.T) {
 	assert.Equal(t, typeStr, factory.Type().String())
 	require.NoError(t, componenttest.CheckConfigStruct(factory.CreateDefaultConfig()))
 
-	_, err := factory.CreateMetrics(context.Background(), processortest.NewNopSettings(factory.Type()),
-		factory.CreateDefaultConfig(), consumertest.NewNop())
-	require.ErrorContains(t, err, "node_name")
+	invalid, _ := factory.CreateDefaultConfig().(*Config)
+	invalid.RefreshInterval = 0
+	_, err := factory.CreateMetrics(context.Background(), processortest.NewNopSettings(factory.Type()), invalid, consumertest.NewNop())
+	require.ErrorContains(t, err, "refresh_interval")
 
-	cfg, _ := factory.CreateDefaultConfig().(*Config)
-	cfg.NodeName = testNode
-	cfg.AuthType = authTypeNone
-	p, err := factory.CreateMetrics(context.Background(), processortest.NewNopSettings(factory.Type()), cfg, consumertest.NewNop())
+	k := newFakeKubelet(t, pods(t, []string{webPod, webUID, appContainer, digest}))
+	next := new(consumertest.MetricsSink)
+	p, err := factory.CreateMetrics(context.Background(), processortest.NewNopSettings(factory.Type()), testConfig(k), next)
 	require.NoError(t, err)
 	assert.True(t, p.Capabilities().MutatesData)
+	require.NoError(t, p.Start(context.Background(), componenttest.NewNopHost()))
+	require.NoError(t, p.ConsumeMetrics(context.Background(),
+		metricsFor(resource{attrPodUID: webUID, attrContainerName: appContainer})))
 	require.NoError(t, p.Shutdown(context.Background()))
-}
-
-func TestStartTimesOutWaitingForMetadata(t *testing.T) {
-	cfg, _ := createDefaultConfig().(*Config)
-	cfg.NodeName = testNode
-	cfg.WaitForMetadata = true
-	cfg.WaitForMetadataTimeout = 100 * time.Millisecond
-	client := fake.NewClientset()
-	client.PrependReactor("list", "pods", func(k8stesting.Action) (bool, runtime.Object, error) {
-		return true, nil, errors.New("forbidden")
-	})
-	p := newImageIDProcessor(cfg, func(*Config) (kubernetes.Interface, error) { return client, nil })
-	t.Cleanup(func() { require.NoError(t, p.shutdown(context.Background())) })
-	require.ErrorContains(t, p.start(context.Background(), componenttest.NewNopHost()), "timed out")
+	require.Len(t, next.AllMetrics(), 1)
+	v, ok := next.AllMetrics()[0].ResourceMetrics().At(0).Resource().Attributes().Get(attrContainerImageID)
+	require.True(t, ok)
+	assert.Equal(t, digest, v.Str())
 }

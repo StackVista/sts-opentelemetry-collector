@@ -3,25 +3,32 @@ package k8simageidprocessor
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"time"
-
-	"k8s.io/client-go/kubernetes"
-	"k8s.io/client-go/rest"
-	"k8s.io/client-go/tools/clientcmd"
 )
 
 const (
 	authTypeServiceAccount = "serviceAccount"
-	authTypeKubeConfig     = "kubeConfig"
 	authTypeNone           = "none"
 )
 
-// Config configures the container image ID processor.
+// Config configures the container image ID processor. The kubelet settings
+// match kubeletpodspec's.
 type Config struct {
-	// AuthType is serviceAccount, kubeConfig or none, as for k8sattributes.
+	// Endpoint is the kubelet URL. Empty uses https://$KUBE_NODE_IP:10250; a
+	// URL without a scheme gets https.
+	Endpoint string `mapstructure:"endpoint"`
+	// AuthType is serviceAccount, which sends the pod's service account token,
+	// or none.
 	AuthType string `mapstructure:"auth_type"`
-	// NodeName limits the watch to the Pods on one node.
-	NodeName               string        `mapstructure:"node_name"`
+	// CAFile verifies the kubelet certificate, next to the system roots. With
+	// serviceAccount it defaults to the service account CA.
+	CAFile             string        `mapstructure:"ca_file"`
+	InsecureSkipVerify bool          `mapstructure:"insecure_skip_verify"`
+	Timeout            time.Duration `mapstructure:"timeout"`
+	RefreshInterval    time.Duration `mapstructure:"refresh_interval"`
+	// WaitForMetadata fails the start unless a /pods fetch succeeds within
+	// WaitForMetadataTimeout.
 	WaitForMetadata        bool          `mapstructure:"wait_for_metadata"`
 	WaitForMetadataTimeout time.Duration `mapstructure:"wait_for_metadata_timeout"`
 	PodDeleteGracePeriod   time.Duration `mapstructure:"pod_delete_grace_period"`
@@ -29,12 +36,24 @@ type Config struct {
 
 func (cfg *Config) Validate() error {
 	switch cfg.AuthType {
-	case authTypeServiceAccount, authTypeKubeConfig, authTypeNone:
+	case authTypeServiceAccount, authTypeNone:
 	default:
-		return fmt.Errorf("auth_type must be %s, %s or %s", authTypeServiceAccount, authTypeKubeConfig, authTypeNone)
+		return fmt.Errorf("auth_type must be %s or %s", authTypeServiceAccount, authTypeNone)
 	}
-	if cfg.NodeName == "" {
-		return errors.New("node_name must be set")
+	if cfg.Endpoint != "" {
+		u, err := url.Parse(withScheme(cfg.Endpoint))
+		if err != nil {
+			return fmt.Errorf("invalid endpoint: %w", err)
+		}
+		if (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+			return fmt.Errorf("endpoint %q must be an http or https URL", cfg.Endpoint)
+		}
+	}
+	if cfg.Timeout <= 0 {
+		return errors.New("timeout must be positive")
+	}
+	if cfg.RefreshInterval <= 0 {
+		return errors.New("refresh_interval must be positive")
 	}
 	if cfg.WaitForMetadataTimeout < 0 {
 		return errors.New("wait_for_metadata_timeout must not be negative")
@@ -43,22 +62,4 @@ func (cfg *Config) Validate() error {
 		return errors.New("pod_delete_grace_period must not be negative")
 	}
 	return nil
-}
-
-func newClientset(cfg *Config) (kubernetes.Interface, error) {
-	var restConfig *rest.Config
-	var err error
-	switch cfg.AuthType {
-	case authTypeKubeConfig:
-		restConfig, err = clientcmd.NewNonInteractiveDeferredLoadingClientConfig(
-			clientcmd.NewDefaultClientConfigLoadingRules(), &clientcmd.ConfigOverrides{}).ClientConfig()
-	case authTypeServiceAccount:
-		restConfig, err = rest.InClusterConfig()
-	default:
-		restConfig = &rest.Config{}
-	}
-	if err != nil {
-		return nil, fmt.Errorf("cannot create the Kubernetes client configuration: %w", err)
-	}
-	return kubernetes.NewForConfig(restConfig)
 }

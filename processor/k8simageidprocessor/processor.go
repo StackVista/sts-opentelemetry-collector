@@ -2,20 +2,14 @@ package k8simageidprocessor
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/pdata/pmetric"
-	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/fields"
-	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/client-go/informers"
-	"k8s.io/client-go/kubernetes"
-	"k8s.io/client-go/tools/cache"
+	"go.uber.org/zap"
 )
 
 const (
@@ -26,58 +20,97 @@ const (
 	attrNamespace        = "k8s.namespace.name"
 	// See https://github.com/kubernetes/kubernetes/issues/95968.
 	dockerImageIDPrefix = "docker-pullable://"
+	waitRetryInterval   = time.Second
 )
 
 type imageIDProcessor struct {
-	cfg       *Config
-	newClient func(*Config) (kubernetes.Interface, error)
-	pods      *podStore
-	factory   informers.SharedInformerFactory
-	stop      chan struct{}
+	cfg    *Config
+	sa     serviceAccountFiles
+	logger *zap.Logger
+	client *kubeletClient
+	pods   *podStore
+	cancel context.CancelFunc
+	done   chan struct{}
 }
 
-func newImageIDProcessor(cfg *Config, newClient func(*Config) (kubernetes.Interface, error)) *imageIDProcessor {
-	return &imageIDProcessor{cfg: cfg, newClient: newClient, pods: newPodStore(cfg.PodDeleteGracePeriod)}
+func newImageIDProcessor(cfg *Config, sa serviceAccountFiles, logger *zap.Logger) *imageIDProcessor {
+	return &imageIDProcessor{cfg: cfg, sa: sa, logger: logger, pods: newPodStore(cfg.PodDeleteGracePeriod)}
 }
 
 func (p *imageIDProcessor) start(ctx context.Context, _ component.Host) error {
-	client, err := p.newClient(p.cfg)
+	client, err := newKubeletClient(p.cfg, p.sa)
 	if err != nil {
-		return err
+		return fmt.Errorf("cannot create the kubelet client: %w", err)
 	}
-	p.factory = informers.NewSharedInformerFactoryWithOptions(client, 0,
-		informers.WithTweakListOptions(func(o *metav1.ListOptions) {
-			o.FieldSelector = fields.OneTermEqualSelector("spec.nodeName", p.cfg.NodeName).String()
-		}))
-	informer := p.factory.Core().V1().Pods().Informer()
-	if err := informer.SetTransform(trimPod); err != nil {
-		return err
+	p.client = client
+	if p.cfg.WaitForMetadata {
+		if err := p.waitForPods(ctx); err != nil {
+			return err
+		}
 	}
-	if _, err := informer.AddEventHandler(cache.ResourceEventHandlerFuncs{
-		AddFunc:    p.pods.upsert,
-		UpdateFunc: func(_, obj any) { p.pods.upsert(obj) },
-		DeleteFunc: p.pods.delete,
-	}); err != nil {
-		return err
-	}
-	p.stop = make(chan struct{})
-	p.factory.Start(p.stop)
-	if !p.cfg.WaitForMetadata {
-		return nil
-	}
+	runCtx, cancel := context.WithCancel(context.Background())
+	p.cancel = cancel
+	p.done = make(chan struct{})
+	go p.run(runCtx, !p.cfg.WaitForMetadata)
+	return nil
+}
+
+func (p *imageIDProcessor) waitForPods(ctx context.Context) error {
 	waitCtx, cancel := context.WithTimeout(ctx, p.cfg.WaitForMetadataTimeout)
 	defer cancel()
-	if !cache.WaitForCacheSync(waitCtx.Done(), informer.HasSynced) {
-		return errors.New("timed out waiting for the Pod cache to sync")
+	retry := time.NewTicker(waitRetryInterval)
+	defer retry.Stop()
+	for {
+		err := p.refresh(waitCtx)
+		if err == nil {
+			return nil
+		}
+		select {
+		case <-waitCtx.Done():
+			return fmt.Errorf("timed out waiting for the kubelet Pod list: %w", err)
+		case <-retry.C:
+		}
 	}
+}
+
+func (p *imageIDProcessor) run(ctx context.Context, refreshNow bool) {
+	defer close(p.done)
+	if refreshNow {
+		_ = p.refresh(ctx)
+	}
+	ticker := time.NewTicker(p.cfg.RefreshInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			_ = p.refresh(ctx)
+		}
+	}
+}
+
+// refresh keeps the previous Pods when the fetch fails, so a kubelet outage
+// does not start their delete grace period.
+func (p *imageIDProcessor) refresh(ctx context.Context) error {
+	reqCtx, cancel := context.WithTimeout(ctx, p.cfg.Timeout)
+	defer cancel()
+	pods, err := p.client.pods(reqCtx)
+	if err != nil {
+		if ctx.Err() == nil {
+			p.logger.Warn("Cannot read the kubelet Pod list; new containers get no container.image.id", zap.Error(err))
+		}
+		return err
+	}
+	p.pods.replace(pods)
 	return nil
 }
 
 func (p *imageIDProcessor) shutdown(context.Context) error {
-	if p.stop != nil {
-		close(p.stop)
-		p.factory.Shutdown()
-		p.stop = nil
+	if p.cancel != nil {
+		p.cancel()
+		<-p.done
+		p.cancel = nil
 	}
 	p.pods.close()
 	return nil
@@ -104,36 +137,11 @@ func (p *imageIDProcessor) processMetrics(_ context.Context, md pmetric.Metrics)
 		if v, ok := attrs.Get(attrPodName); ok {
 			name = v.Str()
 		}
-		if imageID := p.pods.imageID(types.UID(uid), namespace, name, container.Str()); imageID != "" {
+		if imageID := p.pods.imageID(uid, namespace, name, container.Str()); imageID != "" {
 			attrs.PutStr(attrContainerImageID, imageID)
 		}
 	}
 	return md, nil
-}
-
-// trimPod keeps only what the processor reads, to bound the informer cache.
-func trimPod(obj any) (any, error) {
-	pod, ok := obj.(*corev1.Pod)
-	if !ok {
-		return obj, nil
-	}
-	trim := func(statuses []corev1.ContainerStatus) []corev1.ContainerStatus {
-		out := make([]corev1.ContainerStatus, 0, len(statuses))
-		for _, s := range statuses {
-			out = append(out, corev1.ContainerStatus{Name: s.Name, ImageID: s.ImageID})
-		}
-		return out
-	}
-	return &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: pod.Name, Namespace: pod.Namespace, UID: pod.UID, ResourceVersion: pod.ResourceVersion,
-		},
-		Status: corev1.PodStatus{
-			ContainerStatuses:          trim(pod.Status.ContainerStatuses),
-			InitContainerStatuses:      trim(pod.Status.InitContainerStatuses),
-			EphemeralContainerStatuses: trim(pod.Status.EphemeralContainerStatuses),
-		},
-	}, nil
 }
 
 type podEntry struct {
@@ -142,34 +150,48 @@ type podEntry struct {
 	deleted bool
 }
 
-// podStore keeps deleted Pods for a grace period, as k8sattributes does, so
-// the last collection of a removed container keeps its image ID.
+// podStore keeps Pods that left the kubelet's list for a grace period, as
+// k8sattributes does, so the last collection of a removed container keeps its
+// image ID.
 type podStore struct {
 	mu     sync.RWMutex
 	grace  time.Duration
-	byUID  map[types.UID]*podEntry
-	byName map[string]types.UID
-	timers map[types.UID]*time.Timer
+	byUID  map[string]*podEntry
+	byName map[string]string
+	timers map[string]*time.Timer
 }
 
 func newPodStore(grace time.Duration) *podStore {
 	return &podStore{
 		grace:  grace,
-		byUID:  map[types.UID]*podEntry{},
-		byName: map[string]types.UID{},
-		timers: map[types.UID]*time.Timer{},
+		byUID:  map[string]*podEntry{},
+		byName: map[string]string{},
+		timers: map[string]*time.Timer{},
 	}
 }
 
 func podKey(namespace, name string) string { return namespace + "/" + name }
 
-func (s *podStore) upsert(obj any) {
-	pod, ok := obj.(*corev1.Pod)
-	if !ok {
-		return
+func (s *podStore) replace(pods []kubeletPod) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	seen := make(map[string]struct{}, len(pods))
+	for i := range pods {
+		if uid := pods[i].Metadata.UID; uid != "" {
+			seen[uid] = struct{}{}
+			s.upsertLocked(&pods[i])
+		}
 	}
+	for uid, entry := range s.byUID {
+		if _, ok := seen[uid]; !ok && !entry.deleted {
+			s.deleteLocked(uid)
+		}
+	}
+}
+
+func (s *podStore) upsertLocked(pod *kubeletPod) {
 	images := map[string]string{}
-	for _, statuses := range [][]corev1.ContainerStatus{
+	for _, statuses := range [][]containerStatus{
 		pod.Status.InitContainerStatuses, pod.Status.ContainerStatuses, pod.Status.EphemeralContainerStatuses,
 	} {
 		for _, c := range statuses {
@@ -178,43 +200,28 @@ func (s *podStore) upsert(obj any) {
 			}
 		}
 	}
-	key := podKey(pod.Namespace, pod.Name)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.byUID[pod.UID] = &podEntry{key: key, images: images}
-	s.byName[key] = pod.UID
-	if t, ok := s.timers[pod.UID]; ok {
+	uid := pod.Metadata.UID
+	key := podKey(pod.Metadata.Namespace, pod.Metadata.Name)
+	s.byUID[uid] = &podEntry{key: key, images: images}
+	s.byName[key] = uid
+	if t, ok := s.timers[uid]; ok {
 		t.Stop()
-		delete(s.timers, pod.UID)
+		delete(s.timers, uid)
 	}
 }
 
-func (s *podStore) delete(obj any) {
-	if tombstone, ok := obj.(cache.DeletedFinalStateUnknown); ok {
-		obj = tombstone.Obj
-	}
-	pod, ok := obj.(*corev1.Pod)
-	if !ok {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	entry, ok := s.byUID[pod.UID]
-	if !ok {
-		return
-	}
-	entry.deleted = true
+func (s *podStore) deleteLocked(uid string) {
+	s.byUID[uid].deleted = true
 	if s.grace == 0 {
-		s.removeLocked(pod.UID)
+		s.removeLocked(uid)
 		return
 	}
-	if _, ok := s.timers[pod.UID]; !ok {
-		uid := pod.UID
+	if _, ok := s.timers[uid]; !ok {
 		s.timers[uid] = time.AfterFunc(s.grace, func() { s.remove(uid) })
 	}
 }
 
-func (s *podStore) remove(uid types.UID) {
+func (s *podStore) remove(uid string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.timers, uid)
@@ -223,7 +230,7 @@ func (s *podStore) remove(uid types.UID) {
 	}
 }
 
-func (s *podStore) removeLocked(uid types.UID) {
+func (s *podStore) removeLocked(uid string) {
 	entry := s.byUID[uid]
 	delete(s.byUID, uid)
 	if s.byName[entry.key] == uid {
@@ -240,7 +247,7 @@ func (s *podStore) close() {
 	}
 }
 
-func (s *podStore) imageID(uid types.UID, namespace, name, container string) string {
+func (s *podStore) imageID(uid, namespace, name, container string) string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if uid == "" && namespace != "" && name != "" {

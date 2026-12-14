@@ -25,6 +25,8 @@ func NewFactory() processor.Factory {
 func createDefaultConfig() component.Config {
 	return &Config{
 		AuthType:               authTypeServiceAccount,
+		Timeout:                10 * time.Second,
+		RefreshInterval:        15 * time.Second,
 		WaitForMetadataTimeout: 10 * time.Second,
 		PodDeleteGracePeriod:   120 * time.Second,
 	}
@@ -40,7 +42,7 @@ func createMetricsProcessor(
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-	p := newImageIDProcessor(cfg, newClientset)
+	p := newImageIDProcessor(cfg, defaultServiceAccountFiles(), set.Logger)
 	return processorhelper.NewMetrics(ctx, set, cfg, next, p.processMetrics,
 		processorhelper.WithCapabilities(consumer.Capabilities{MutatesData: true}),
 		processorhelper.WithStart(p.start),
