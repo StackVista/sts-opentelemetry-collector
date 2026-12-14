@@ -2,7 +2,9 @@
 
 The Release workflow runs daily at 13:17 UTC. It publishes a patch from `main`
 after CI passes when the changes since the last release are limited to dependency
-and build-tool updates. Documentation and CI-only maintenance do not trigger a release.
+and build-tool updates. Documentation, CI-only maintenance, and test-only edits
+do not trigger a release. Go workspace and module files are checked even under
+test directories.
 
 For application changes, or to release immediately, run **Release** on `main`
 and select the version increment. Run it once after introducing the workflow to

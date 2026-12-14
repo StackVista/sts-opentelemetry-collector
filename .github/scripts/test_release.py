@@ -55,6 +55,41 @@ class ClassifyTests(unittest.TestCase):
         with_source = self.tree({"main.go": "package main\n", "asset.bin": bytes([254])})
         self.assertEqual(release.classify(base, with_source), (True, ["asset.bin", "main.go"]))
 
+    def test_module_replacements_and_exclusions_require_manual_release(self):
+        module = "module example.org/service\n\nrequire example.org/dep v1.2.3\n"
+        base = self.tree({"go.mod": module, "go.sum": "old\n"})
+        dependency = self.tree({"go.mod": module.replace("v1.2.3", "v1.2.4"), "go.sum": "new\n"})
+        self.assertEqual(release.classify(base, dependency), (True, []))
+
+        for directive in (
+            "replace example.org/dep => ../fork",
+            "replace (\n\texample.org/dep => example.org/fork v1.2.3\n)",
+            "exclude example.org/dep v1.2.3",
+        ):
+            with self.subTest(directive=directive):
+                candidate = self.tree({"go.mod": module + "\n" + directive + "\n"})
+                self.assertEqual(release.classify(base, candidate), (True, ["go.mod"]))
+
+    def test_test_sources_and_fixtures_do_not_block_dependency_releases(self):
+        files = {
+            "go.sum": "old\n",
+            "receiver/receiver_test.go": "old test",
+            "receiver/testdata/fixture.json": "old fixture",
+            "test/e2e/harness/collector.go": "old harness",
+            "test/e2e/go.mod": "module example.org/test\n",
+        }
+        base = self.tree(files)
+        fixtures = self.tree({
+            "receiver/receiver_test.go": "new test",
+            "receiver/testdata/fixture.json": "new fixture",
+            "test/e2e/harness/collector.go": "new harness",
+        })
+        self.assertEqual(release.classify(base, fixtures), (False, []))
+        dependencies = self.tree({"go.sum": "new\n"})
+        self.assertEqual(release.classify(base, dependencies), (True, []))
+        replacement = self.tree({"test/e2e/go.mod": files["test/e2e/go.mod"] + "replace example.org/dep => ../fork\n"})
+        self.assertEqual(release.classify(base, replacement), (True, ["test/e2e/go.mod"]))
+
 
 class ReleaseTests(unittest.TestCase):
     candidate = "a" * 40
@@ -99,6 +134,13 @@ class ReleaseTests(unittest.TestCase):
                 self.ci_conclusion = conclusion
                 release.release()
                 self.assertEqual(self.writes(), [])
+
+    def test_application_changes_emit_a_warning(self):
+        self.classify.return_value = (True, ["main.go"])
+        release.release()
+        self.assertIn("main.go", self.report.call_args.args[0])
+        self.assertEqual(self.report.call_args.kwargs, {"warning": True})
+        self.assertEqual(self.writes(), [])
 
     def test_manual_release_can_bump_minor_for_application_changes(self):
         self.classify.return_value = (False, ["main.go"])

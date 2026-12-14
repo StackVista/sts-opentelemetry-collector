@@ -24,10 +24,10 @@ def github(path, *args):
 def normalize(path, source):
     name = PurePosixPath(path).name
     if name in {"go.mod", "go.work"}:
-        source = re.sub(r"(?m)//[^\n]*", "", source)
-        source = re.sub(r"(?m)^[ \t]*(?:require|replace|exclude)[ \t]+\([^)]*\)", "", source)
-        source = re.sub(r"(?m)^[ \t]*(?:go|toolchain|require|replace|exclude)[ \t]+[^\n]*", "", source)
-        return source.split()
+        source = re.sub(r"(?m)^[ \t]*//[^\n]*", "", source)
+        source = re.sub(r"(?m)^[ \t]*require[ \t]+\([^)]*\)", "", source)
+        source = re.sub(r"(?m)^[ \t]*(?:go|toolchain|require)[ \t]+[^\n]*", "", source)
+        return [line.strip() for line in source.splitlines() if line.strip()]
     if name.startswith("Dockerfile"):
         source = re.sub(
             r"(?m)^((?:FROM (?:--platform=\S+ )?|ARG BASE_IMAGE=)[\w./-]+):[\w.-]+(?:@sha256:[a-f0-9]{64})?(?=\s|$)",
@@ -75,10 +75,15 @@ def classify(base, candidate):
     changes = command("git", "diff", "--no-renames", "--name-status", "-z", base, candidate)
     fields = changes.split("\0")
     for status, path in zip(fields[::2], fields[1::2]):
-        name = PurePosixPath(path).name
+        file = PurePosixPath(path)
+        name = file.name
         if path in IGNORED or path.startswith("docs/") or ("/" not in path and path.endswith((".md", ".adoc"))):
             continue
         if path.startswith(".github/") and path != CI_PATH:
+            continue
+        if name not in {"go.mod", "go.sum", "go.work", "go.work.sum"} and (
+            name.endswith("_test.go") or "testdata" in file.parts[:-1] or path.startswith("test/")
+        ):
             continue
         if status in {"A", "M", "D"} and name in {"go.sum", "go.work.sum"}:
             maintenance = True
@@ -96,8 +101,12 @@ def classify(base, candidate):
     return maintenance, application
 
 
-def report(message):
-    print(message)
+def report(message, *, warning=False):
+    if warning:
+        escaped = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        print(f"::warning::{escaped}")
+    else:
+        print(message)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as stream:
         print(message, file=stream)
 
@@ -145,7 +154,10 @@ def release():
     maintenance, application = classify(base_ref, candidate)
     scheduled = os.environ["GITHUB_EVENT_NAME"] == "schedule"
     if scheduled and application:
-        report(f"Manual release required. Changes outside dependency and toolchain updates: {', '.join(application)}.")
+        report(
+            f"Manual release required. Changes outside dependency and toolchain updates: {', '.join(application)}.",
+            warning=True,
+        )
         return
     if not maintenance and not application:
         report("No releasable changes.")
