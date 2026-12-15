@@ -117,6 +117,12 @@ func (p *DefaultExpressionRefManager) collectRefsForComponent(
 	m *settingsproto.OtelComponentMapping,
 ) *types.ExpressionRefSummary {
 	agg := newExpressionRefAggregator(p.logger)
+	if m.SetId != nil {
+		agg.walkString(p.evaluator, *m.SetId)
+	}
+	if m.IterateOver != nil {
+		agg.walkAny(p.evaluator, *m.IterateOver)
+	}
 
 	// input not being walked - it's already processed at this point (via the signal traverser/visitor)
 
@@ -168,6 +174,12 @@ func (p *DefaultExpressionRefManager) collectRefsForRelation(
 	m *settingsproto.OtelRelationMapping,
 ) *types.ExpressionRefSummary {
 	agg := newExpressionRefAggregator(p.logger)
+	if m.SetId != nil {
+		agg.walkString(p.evaluator, *m.SetId)
+	}
+	if m.IterateOver != nil {
+		agg.walkAny(p.evaluator, *m.IterateOver)
+	}
 
 	// input not being walked - it's already processed at this point (via the signal traverser/visitor)
 

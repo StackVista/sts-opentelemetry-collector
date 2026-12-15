@@ -2,11 +2,14 @@
 openapi: 3.0.3
 info:
   title: Structures common to settings and api
+  description: "Stability is declared per schema with `x-stability`; schemas not marked `stable` are internal and can change without notice."
   version: "1.0.0"
 
 components:
   schemas:
     ComponentPresentationQueryBinding:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         query:
@@ -16,6 +19,8 @@ components:
         - query
 
     ComponentPresentationRank:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         specificity:
@@ -26,11 +31,14 @@ components:
         - specificity
 
     ComponentPresentationMetrics:
+      x-stability: internal
       type: array
       items:
         $ref: "#/components/schemas/ComponentPresentationMetric"
 
     PresentationDefinition:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         icon:
@@ -47,6 +55,8 @@ components:
             $ref: "#/components/schemas/ComponentPresentationFilter"
         metricPerspective:
           $ref: "#/components/schemas/PresentationMetricPerspective"
+        tracesPerspective:
+          $ref: "#/components/schemas/PresentationTracesPerspective"
         topology:
           $ref: "#/components/schemas/TopologySettings"
       description: |
@@ -57,6 +67,8 @@ components:
         Absence of the field keeps legacy behavior (for example, ViewType-based filters) unchanged.
 
     PresentationName:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         singular:
@@ -71,6 +83,8 @@ components:
         - title
 
     FilterName:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         singular:
@@ -82,6 +96,8 @@ components:
         - plural
 
     PresentationOverviewSorting:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         columnId:
@@ -91,11 +107,15 @@ components:
       required:
         - columnId
     PresentationOverviewSortingDirection:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: string
       enum:
         - Ascending
         - Descending
     PresentationOverview:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         name:
@@ -120,6 +140,8 @@ components:
         - name
 
     PresentationMainMenu:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         group:
@@ -134,6 +156,8 @@ components:
         - order
 
     OverviewColumnDefinition:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         columnId:
@@ -147,10 +171,10 @@ components:
       description: 'Definition of a column in the overview presentation. The `columnId` field is used to identify the column and merge columns from different presentations. If only the `columnId` is provided, the column will be rendered from the next more specific presentation definition.'
 
     PresentationHighlight:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
-        title:
-          type: string
         fields:
           type: array
           items:
@@ -161,6 +185,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PresentationRelatedResource'
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/PresentationLink'
         events:
           $ref: '#/components/schemas/PresentationHighlightEvents'
         metrics:
@@ -171,11 +199,11 @@ components:
         Highlight presentation definition. The `fields` define the fields to show in the highlight page.
         If multiple ComponentPresentations match, fields are merged by `fieldId` according to binding rank.
         Related resources follow the same merge semantics using `resourceId` as the identity key.
-      required:
-        - title
-        - fields
+        Links follow the same merge semantics using `linkId` as the identity key.
 
     PresentationHighlightField:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         fieldId:
@@ -196,6 +224,8 @@ components:
       description: 'Definition of a field in the highlight presentation. The `fieldId` field is used to identify the field and merge fields from different presentations.'
 
     PresentationRelatedResource:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         resourceId:
@@ -232,7 +262,50 @@ components:
         - Different resourceId entries are appended.
         - Display order is determined by the order field.
 
+    PresentationLink:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
+      type: object
+      properties:
+        linkId:
+          type: string
+          description: 'Stable identity key for merging across presentations, analogous to fieldId and resourceId.'
+        title:
+          type: string
+          description: 'CEL expression that returns the displayed link title.'
+        target:
+          type: string
+          description: 'CEL expression that returns a relative or fully-qualified link target.'
+        openInNewTab:
+          type: boolean
+          default: false
+          description: 'Whether the link opens in a new tab. Defaults to false.'
+        tooltip:
+          type: string
+          description: 'Optional CEL expression that returns tooltip text.'
+        filter:
+          type: string
+          description: 'Optional CEL boolean expression deciding whether the link is shown. Missing filters default to true.'
+        order:
+          type: number
+          format: double
+          description: 'Display order. Higher value means it shows first in UI.'
+      required:
+        - linkId
+      description: |
+        Link definition for the highlight page. Each entry defines a navigation link shown for a component.
+        Merge semantics follow related resource rules:
+        - All presentations whose binding matches the component contribute links.
+        - Same linkId with higher specificity wins (override).
+        - Different linkId entries are appended.
+        - Display order is determined by the order field.
+        CEL expressions are evaluated against the component presentation context. The filter is evaluated first;
+        if it evaluates to false the link is omitted. If the filter includes the link but required data cannot be
+        evaluated, the resolved highlight response reports an error link.
+
     ComponentHighlightProjection:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       discriminator:
         propertyName: _type
       oneOf:
@@ -249,6 +322,8 @@ components:
       description: 'Display type and value for the field.'
 
     ComponentOverviewProjection:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       discriminator:
         propertyName: _type
       oneOf:
@@ -263,6 +338,8 @@ components:
       description: 'Display type and value for the field.'
 
     HealthProjection:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         _type:
@@ -275,6 +352,8 @@ components:
         - _type
         - value
     MapProjection:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         _type:
@@ -287,6 +366,8 @@ components:
         - _type
         - value
     TagProjection:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         _type:
@@ -295,6 +376,8 @@ components:
       required:
         - _type
     MetricProjection:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         _type:
@@ -315,6 +398,8 @@ components:
         - _type
         - query
     ComponentLinkProjection:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         _type:
@@ -331,6 +416,8 @@ components:
         - name
         - identifier
     TextProjection:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         _type:
@@ -347,6 +434,8 @@ components:
         - _type
         - value
     NumericProjection:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         _type:
@@ -364,6 +453,8 @@ components:
         - _type
         - value
     DurationProjection:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         _type:
@@ -380,6 +471,8 @@ components:
         - startTime
 
     RatioProjection:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       description: 'Helps rendering columns that summarize success rates'
       properties:
@@ -401,6 +494,8 @@ components:
         - denominator
 
     ContainerImageProjection:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       description: 'Helps rendering links for docker images'
       properties:
@@ -419,6 +514,7 @@ components:
         - imageName
 
     ComponentTypeHighlights:
+      x-stability: internal
       properties:
         namePlural:
           type: string
@@ -456,6 +552,7 @@ components:
         - metrics
 
     ComponentTypeAbout:
+      x-stability: internal
       properties:
         fields:
           type: array
@@ -464,6 +561,7 @@ components:
       required:
         - fields
     ComponentTypeField:
+      x-stability: internal
       properties:
         fieldId:
           type: string
@@ -479,6 +577,7 @@ components:
         - valueExtractor
         - display
     ComponentTypeLabel:
+      x-stability: internal
       properties:
         title:
           type: string
@@ -487,6 +586,7 @@ components:
       required:
         - title
     ComponentTypeValueExtractor:
+      x-stability: internal
       discriminator:
         propertyName: _type
       oneOf:
@@ -501,6 +601,7 @@ components:
         - $ref: "#/components/schemas/TagSource"
         - $ref: "#/components/schemas/TagsSource"
     ComponentTypeSource:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -509,6 +610,7 @@ components:
       required:
         - _type
     CompositeSource:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -522,6 +624,7 @@ components:
         - _type
         - sources
     ConstantSource:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -533,6 +636,7 @@ components:
         - _type
         - value
     HealthSource:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -541,6 +645,7 @@ components:
       required:
         - _type
     IdentifiersSource:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -549,6 +654,7 @@ components:
       required:
         - _type
     LastUpdatedTimestampSource:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -557,6 +663,7 @@ components:
       required:
         - _type
     NameSource:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -565,6 +672,7 @@ components:
       required:
         - _type
     PropertySource:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -578,6 +686,7 @@ components:
         - _type
         - key
     TagSource:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -589,6 +698,7 @@ components:
         - _type
         - tagName
     TagsSource:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -597,6 +707,7 @@ components:
       required:
         - _type
     ComponentTypeFieldDisplay:
+      x-stability: internal
       discriminator:
         propertyName: _type
       oneOf:
@@ -613,6 +724,7 @@ components:
       required:
         - _type
     ComponentLinkDisplay:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -621,6 +733,7 @@ components:
       required:
         - _type
     DurationDisplay:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -629,6 +742,7 @@ components:
       required:
         - _type
     HealthBadgeDisplay:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -637,6 +751,7 @@ components:
       required:
         - _type
     HealthCircleDisplay:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -645,6 +760,7 @@ components:
       required:
         - _type
     PromqlDisplay:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -653,6 +769,7 @@ components:
       required:
         - _type
     RatioDisplay:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -661,6 +778,7 @@ components:
       required:
         - _type
     ReadyStatusDisplay:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -669,6 +787,7 @@ components:
       required:
         - _type
     TagDisplay:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -679,6 +798,7 @@ components:
       required:
         - _type
     TextDisplay:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -687,6 +807,7 @@ components:
       required:
         - _type
     ViewTimeLink:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -695,6 +816,7 @@ components:
       required:
         - _type
     ComponentTypeEvents:
+      x-stability: internal
       properties:
         showEvents:
           type: boolean
@@ -703,6 +825,7 @@ components:
       required:
         - showEvents
     ComponentTypeExternalComponent:
+      x-stability: internal
       properties:
         showConfiguration:
           type: boolean
@@ -715,6 +838,7 @@ components:
         - showStatus
         - externalIdSelector
     ComponentTypeRelatedResources:
+      x-stability: internal
       properties:
         resourceType:
           type: string
@@ -731,6 +855,7 @@ components:
         - title
         - stql
     ComponentHighlightMetrics:
+      x-stability: internal
       properties:
         name:
           type: string
@@ -748,12 +873,14 @@ components:
         - defaultExpanded
 
     QueryViewFlag:
+      x-stability: internal
       type: string
       enum:
         - NotUnlockable
         - HideFromViewsOverview
 
     DependencyType:
+      x-stability: internal
       enum:
         - UNCLASSIFIED
         - HIERARCHICAL
@@ -761,6 +888,7 @@ components:
       type: string
 
     ViewTypeOverview:
+      x-stability: internal
       properties:
         columns:
           type: array
@@ -770,6 +898,7 @@ components:
         - columns
 
     ViewTypeTableCol:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -793,6 +922,7 @@ components:
         - _type
 
     ViewTypeTableColHealth:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -801,6 +931,7 @@ components:
         - _type
 
     ViewTypeTableColName:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -812,6 +943,7 @@ components:
         - title
 
     ViewTypeTableColText:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -834,6 +966,7 @@ components:
         - path
 
     ViewTypeTableColNumber:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -856,6 +989,7 @@ components:
         - path
 
     ViewTypeTableColTime:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -872,6 +1006,7 @@ components:
         - path
 
     ViewTypeTableColDuration:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -892,6 +1027,7 @@ components:
         - path
 
     ViewTypeTableColComponentType:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -906,6 +1042,7 @@ components:
         - title
 
     ViewTypeTableColComponentLink:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -928,6 +1065,7 @@ components:
         - pathToIdentifier
 
     ViewTypeTableColReadyStatus:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -954,6 +1092,7 @@ components:
         - statusPath
 
     ViewTypeTableColContainerImageLink:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -978,6 +1117,7 @@ components:
         - imagePath
 
     ViewTypeTableColPromql:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -1000,6 +1140,7 @@ components:
         - componentIdentifierTemplate
 
     ViewTypeTableColRatio:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -1021,6 +1162,7 @@ components:
         - denominatorPath
 
     ViewTypeTableColMetricBinding:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -1042,12 +1184,15 @@ components:
         - onlyTrendLine
 
     ViewTypeFlagValue:
+      x-stability: internal
       type: string
       enum:
         - NoTopologyFilters
         - CardsLayout
 
     PresentationSummary:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         metrics:
@@ -1056,6 +1201,8 @@ components:
             $ref: "#/components/schemas/PresentationSummaryMetric"
 
     ComponentPresentationFilter:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         filterId:
@@ -1084,12 +1231,16 @@ components:
            later items are secondary ("More" section).
 
     ComponentPresentationFilterDefinition:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       oneOf:
         - $ref: "#/components/schemas/TagFilter"
       discriminator:
         propertyName: _type
 
     TagFilter:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         _type:
@@ -1105,6 +1256,7 @@ components:
         Tag-based filter. Uses indexed tags via `tagKey`.
 
     ViewTypeFilter:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -1117,6 +1269,7 @@ components:
         - _type
 
     LabelPrefixedFilter:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -1131,6 +1284,7 @@ components:
         - name
 
     TopologyFilters:
+      x-stability: internal
       properties:
         _type:
           type: string
@@ -1144,6 +1298,7 @@ components:
         - tabs
 
     TopologyFilterValue:
+      x-stability: internal
       type: string
       enum:
         - TOPOLOGY
@@ -1151,6 +1306,8 @@ components:
         - TRACES
 
     PresentationHighlightProvisioning:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         topologySourceSelector:
@@ -1163,6 +1320,8 @@ components:
       description: 'Provisioning section of a component in the highlight presentation. The `topologySourceSelector` field is used to identify the external component with provisioning details for this component.'
 
     PresentationHighlightEvents:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         showEvents:
@@ -1175,6 +1334,8 @@ components:
         - showEvents
 
     PresentationHighlightMetricsSection:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         sectionId:
@@ -1198,6 +1359,8 @@ components:
         - order
 
     OrderedComponentPresentationMetric:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       allOf:
         - $ref: "#/components/schemas/ComponentPresentationMetric"
         - type: object
@@ -1207,6 +1370,8 @@ components:
               format: double
 
     ComponentPresentationMetric:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         metricId:
@@ -1225,6 +1390,8 @@ components:
         - metricId
 
     PresentationSummaryMetric:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         summaryMetricId:
@@ -1246,6 +1413,8 @@ components:
         - summaryMetricId
 
     PresentationMetricQuery:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       properties:
         expression:
           type: string
@@ -1258,15 +1427,20 @@ components:
         - alias
 
     Chart:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       oneOf:
         - $ref: "#/components/schemas/TimeSeriesChart"
         - $ref: "#/components/schemas/GaugeChart"
         - $ref: "#/components/schemas/BarChart"
         - $ref: "#/components/schemas/StatChart"
+        - $ref: "#/components/schemas/PieChart"
       discriminator:
         propertyName: _type
 
     TimeSeriesChart:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       properties:
         _type:
           type: string
@@ -1288,6 +1462,8 @@ components:
       required:
         - _type
     BarChart:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       properties:
         _type:
           type: string
@@ -1307,6 +1483,8 @@ components:
       required:
         - _type
     GaugeChart:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       properties:
         _type:
           type: string
@@ -1325,6 +1503,8 @@ components:
       required:
         - _type
     StatChart:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       properties:
         _type:
           type: string
@@ -1342,7 +1522,34 @@ components:
       required:
         - _type
 
+    PieChart:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
+      properties:
+        _type:
+          type: string
+          x-go-name: Discriminator
+          x-go-type-name: PieChartDiscriminator
+          enum: ["PieChart"]
+        unit:
+          type: string
+        decimals:
+          type: integer
+        calculation:
+          $ref: "#/components/schemas/ChartCalculation"
+        sort:
+          type: string
+          enum: ["asc", "desc"]
+        type:
+          type: string
+          enum: ["pie", "donut"]
+          description: Display as a pie or donut chart. Defaults to pie when omitted.
+      required:
+        - _type
+
     ChartCalculation:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: string
       enum:
         - "mean"
@@ -1355,6 +1562,8 @@ components:
         - "last-number"
 
     ChartThresholds:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       properties:
         mode:
           type: string
@@ -1369,6 +1578,8 @@ components:
         - steps
 
     ChartStatThresholds:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       properties:
         defaultColor:
           type: string
@@ -1380,6 +1591,8 @@ components:
         - steps
 
     ChartThresholdStep:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       properties:
         value:
           type: number
@@ -1389,6 +1602,8 @@ components:
         - value
 
     PresentationMetricPerspective:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         tabs:
@@ -1399,6 +1614,8 @@ components:
         - tabs
 
     PresentationMetricPerspectiveTab:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         tabId:
@@ -1418,6 +1635,8 @@ components:
         - order
 
     PresentationMetricPerspectiveSection:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       properties:
         sectionId:
@@ -1436,7 +1655,126 @@ components:
         - title
         - order
 
+    PresentationTracesPerspective:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
+      type: object
+      description: |
+        Makes the Traces perspective available on components matched by this presentation.
+        Absence of the field means the Traces perspective is not shown.
+        Most-specific-wins merge semantics across matching ComponentPresentations: the whole
+        section is taken from the most specific presentation that defines it, it is not merged
+        field by field.
+      properties:
+        showTraces:
+          type: boolean
+          description: 'Set to false on a more specific presentation to suppress a Traces perspective enabled by a less specific one.'
+        spanFilter:
+          $ref: "#/components/schemas/PresentationSpanFilter"
+      required:
+        - showTraces
+        - spanFilter
+
+    PresentationSpanFilter:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
+      type: object
+      description: |
+        Selects the spans shown in the Traces perspective for a component.
+        String-valued fields are string templates: text is taken literally and any `${...}`
+        placeholder is evaluated as a CEL expression against the component, using the same context
+        as metric perspective queries. For example `orderService` is a literal, while
+        `${tags.singleValue('service.namespace')}` resolves the tag of that name. Note that `tags`
+        maps each key to a list of values, so use `singleValue` inside a placeholder when a single
+        string is required.
+        Enum- and duration-valued fields are literals and are not evaluated.
+        Resolution is best effort: a field whose expression fails to parse or evaluate is dropped
+        from the filter and logged, the remaining fields still apply.
+      properties:
+        serviceName:
+          type: array
+          items:
+            type: string
+          description: "Filter spans by service name"
+        spanName:
+          type: array
+          items:
+            type: string
+          description: "Filter spans by name"
+        attributes:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+          description: "Filter spans by 1 or more attributes"
+        spanKind:
+          type: array
+          items:
+            $ref: "#/components/schemas/SpanKind"
+          description: "Filter spans by kind"
+        spanParentType:
+          type: array
+          items:
+            $ref: "#/components/schemas/SpanParentType"
+          description: "Filter spans by parent type"
+        statusCode:
+          type: array
+          items:
+            $ref: "#/components/schemas/SpanStatusCode"
+          description: "Filter spans by status code"
+        durationFromNanos:
+          type: integer
+          format: int64
+          description: "Filter spans by duration >= value, in nanoseconds"
+        durationToNanos:
+          type: integer
+          format: int64
+          description: "Filter spans by duration < value, in nanoseconds"
+        scopeName:
+          type: array
+          items:
+            type: string
+          description: "Filter spans by instrumentation scope name"
+        scopeVersion:
+          type: array
+          items:
+            type: string
+          description: "Filter spans by instrumentation scope version"
+
+    SpanKind:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
+      type: string
+      enum:
+        - Client
+        - Consumer
+        - Internal
+        - Producer
+        - Server
+        - Unspecified
+
+    SpanStatusCode:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
+      type: string
+      enum:
+        - Error
+        - Ok
+        - Unset
+
+    SpanParentType:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
+      type: string
+      enum:
+        - External
+        - Internal
+        - Root
+
     TopologySettings:
+      x-stability: stable
+      x-docs-url: https://documentation.suse.com/cloudnative/suse-observability/latest/en/setup/custom-integrations/presentation/schemas-ref.html
       type: object
       description: |
         Rendering settings for the topology perspective.

@@ -21,6 +21,7 @@ const (
 	ActionContinue Action = "CONTINUE"
 	ActionCreate   Action = "CREATE"
 	ActionDelete   Action = "DELETE"
+	ActionReplace  Action = "REPLACE"
 )
 
 // MappingHandler evaluates mapping conditions and triggers mapping execution.
@@ -58,7 +59,7 @@ func (h *MappingHandler[T]) HandleVisitLevel(
 	}
 
 	switch act {
-	case ActionCreate, ActionDelete:
+	case ActionCreate, ActionDelete, ActionReplace:
 		h.ExecuteMappingFunc(ctx, evalCtx, act)
 		return VisitSkip
 	case ActionContinue:
@@ -69,7 +70,7 @@ func (h *MappingHandler[T]) HandleVisitLevel(
 }
 
 // HandleTerminalVisit doesn't return a VisitResult.
-// DELETE is only valid for the LOGS signal; for other signals it is silently ignored.
+// Individual DELETE requires LOGS; an explicit set can be cleared from any signal.
 func (h *MappingHandler[T]) HandleTerminalVisit(
 	ctx context.Context,
 	evalCtx *ExpressionEvalContext,
@@ -87,10 +88,11 @@ func (h *MappingHandler[T]) HandleTerminalVisit(
 	}
 
 	switch act {
-	case ActionCreate:
+	case ActionCreate, ActionReplace:
 		h.ExecuteMappingFunc(ctx, evalCtx, act)
 	case ActionDelete:
-		if h.MappingCtx.BaseCtx.Signal == settingsproto.LOGS {
+		setID, _ := topologySetConfig(any(h.MappingCtx.Mapping))
+		if h.MappingCtx.BaseCtx.Signal == settingsproto.LOGS || setID != nil {
 			h.ExecuteMappingFunc(ctx, evalCtx, act)
 		}
 	case ActionContinue:
@@ -114,10 +116,10 @@ func (h *MappingHandler[T]) evaluateAction(
 	}
 
 	switch Action(act) {
-	case ActionContinue, ActionCreate, ActionDelete:
+	case ActionContinue, ActionCreate, ActionDelete, ActionReplace:
 		return Action(act), nil
 	default:
-		return "", fmt.Errorf("unknown action value: %q, expected one of CONTINUE, CREATE, DELETE", act)
+		return "", fmt.Errorf("unknown action value: %q, expected one of CONTINUE, CREATE, DELETE, REPLACE", act)
 	}
 }
 
@@ -192,7 +194,22 @@ func (v *MappingContext[T]) ExecuteMapping(
 	evalCtx *ExpressionEvalContext,
 	action Action,
 ) {
+	if setID, _ := topologySetConfig(any(v.Mapping)); setID != nil && action != ActionContinue {
+		v.handleTopologySet(ctx, evalCtx, action)
+		return
+	}
 	switch action {
+	case ActionReplace:
+		switch mapping := any(v.Mapping).(type) {
+		case settingsproto.OtelRelationMapping:
+			v.handleRelationReplace(ctx, evalCtx, mapping)
+		default:
+			errs := []error{fmt.Errorf("REPLACE is only supported for relation mappings")}
+			*v.BaseCtx.Results = append(
+				*v.BaseCtx.Results, *ErrorsToMessageWithKey(&errs, v.Mapping, v.effectiveCollectionTimestamp(evalCtx)),
+			)
+			v.BaseCtx.MetricsRecorder.IncMappingErrors(ctx, 1, settingsproto.SettingTypeOtelComponentMapping, v.BaseCtx.Signal)
+		}
 	case ActionCreate:
 		identifier, errs := v.elementIdentifier(evalCtx)
 		// Let normal mapping evaluation report invalid identifiers without caching them.
@@ -205,7 +222,11 @@ func (v *MappingContext[T]) ExecuteMapping(
 
 		switch mapping := any(v.Mapping).(type) {
 		case settingsproto.OtelComponentMapping:
-			v.handleComponent(ctx, evalCtx, mapping)
+			if mapping.IterateOver != nil {
+				v.handleComponentBatch(ctx, evalCtx, mapping, false)
+			} else {
+				v.handleComponent(ctx, evalCtx, mapping)
+			}
 		case settingsproto.OtelRelationMapping:
 			v.handleRelation(ctx, evalCtx, mapping)
 		default:
@@ -213,9 +234,17 @@ func (v *MappingContext[T]) ExecuteMapping(
 	case ActionDelete:
 		switch mapping := any(v.Mapping).(type) {
 		case settingsproto.OtelComponentMapping:
-			v.handleComponentDelete(ctx, evalCtx, mapping)
+			if mapping.IterateOver != nil {
+				v.handleComponentBatch(ctx, evalCtx, mapping, true)
+			} else {
+				v.handleComponentDelete(ctx, evalCtx, mapping)
+			}
 		case settingsproto.OtelRelationMapping:
-			v.handleRelationDelete(ctx, evalCtx, mapping)
+			if mapping.IterateOver != nil {
+				v.handleRelationBatchDelete(ctx, evalCtx, mapping)
+			} else {
+				v.handleRelationDelete(ctx, evalCtx, mapping)
+			}
 		default:
 		}
 	case ActionContinue:
@@ -351,8 +380,8 @@ func (v *MappingContext[T]) handleRelation(
 	mapping settingsproto.OtelRelationMapping,
 ) {
 	collectionTimestamp := v.effectiveCollectionTimestamp(evalCtx)
-	relation, errs := convertToRelation(v.BaseCtx.Evaluator, v.BaseCtx.Mapper, evalCtx, &mapping)
-	if relation != nil {
+	relations, errs := convertToRelations(v.BaseCtx.Evaluator, v.BaseCtx.Mapper, evalCtx, &mapping)
+	for _, relation := range relations {
 		*v.BaseCtx.Results = append(
 			*v.BaseCtx.Results,
 			*OutputToMessageWithKey(

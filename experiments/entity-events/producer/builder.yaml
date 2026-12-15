@@ -1,0 +1,24 @@
+dist:
+  module: example.org/entity-events-producer
+  name: entity-events-producer
+  description: Experimental Kubernetes entity-event producer with explicit relationships
+  version: 0.0.1
+  output_path: ../scratch/producer-build/distribution
+receivers:
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/k8sclusterreceiver v0.164.1
+exporters:
+  - gomod: go.opentelemetry.io/collector/exporter/debugexporter v0.164.0
+  - gomod: go.opentelemetry.io/collector/exporter/otlphttpexporter v0.164.0
+processors:
+  - gomod: go.opentelemetry.io/collector/processor/batchprocessor v0.164.0
+  - gomod: go.opentelemetry.io/collector/processor/memorylimiterprocessor v0.164.0
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor v0.164.1
+extensions:
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/extension/healthcheckextension v0.164.1
+providers:
+  - gomod: go.opentelemetry.io/collector/confmap/provider/envprovider v1.70.0
+  - gomod: go.opentelemetry.io/collector/confmap/provider/fileprovider v1.70.0
+  - gomod: go.opentelemetry.io/collector/confmap/provider/yamlprovider v1.70.0
+replaces:
+  - github.com/open-telemetry/opentelemetry-collector-contrib/receiver/k8sclusterreceiver => ../k8sclusterreceiver
+  - github.com/open-telemetry/opentelemetry-collector-contrib/pkg/experimentalmetricmetadata => ../experimentalmetricmetadata

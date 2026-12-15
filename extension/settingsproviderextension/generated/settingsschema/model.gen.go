@@ -401,6 +401,57 @@ func (e NumericProjectionType) Valid() bool {
 	}
 }
 
+// Defines values for PieChartDiscriminator.
+const (
+	PieChartDiscriminatorPieChart PieChartDiscriminator = "PieChart"
+)
+
+// Valid indicates whether the value is a known member of the PieChartDiscriminator enum.
+func (e PieChartDiscriminator) Valid() bool {
+	switch e {
+	case PieChartDiscriminatorPieChart:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PieChartSort.
+const (
+	Asc  PieChartSort = "asc"
+	Desc PieChartSort = "desc"
+)
+
+// Valid indicates whether the value is a known member of the PieChartSort enum.
+func (e PieChartSort) Valid() bool {
+	switch e {
+	case Asc:
+		return true
+	case Desc:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PieChartType.
+const (
+	Donut PieChartType = "donut"
+	Pie   PieChartType = "pie"
+)
+
+// Valid indicates whether the value is a known member of the PieChartType enum.
+func (e PieChartType) Valid() bool {
+	switch e {
+	case Donut:
+		return true
+	case Pie:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PresentationOverviewSortingDirection.
 const (
 	Ascending  PresentationOverviewSortingDirection = "Ascending"
@@ -506,6 +557,78 @@ const (
 func (e ReadyStatusDisplayType) Valid() bool {
 	switch e {
 	case ReadyStatusDisplayTypeRatioDisplay:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SpanKind.
+const (
+	SpanKindClient      SpanKind = "Client"
+	SpanKindConsumer    SpanKind = "Consumer"
+	SpanKindInternal    SpanKind = "Internal"
+	SpanKindProducer    SpanKind = "Producer"
+	SpanKindServer      SpanKind = "Server"
+	SpanKindUnspecified SpanKind = "Unspecified"
+)
+
+// Valid indicates whether the value is a known member of the SpanKind enum.
+func (e SpanKind) Valid() bool {
+	switch e {
+	case SpanKindClient:
+		return true
+	case SpanKindConsumer:
+		return true
+	case SpanKindInternal:
+		return true
+	case SpanKindProducer:
+		return true
+	case SpanKindServer:
+		return true
+	case SpanKindUnspecified:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SpanParentType.
+const (
+	SpanParentTypeExternal SpanParentType = "External"
+	SpanParentTypeInternal SpanParentType = "Internal"
+	SpanParentTypeRoot     SpanParentType = "Root"
+)
+
+// Valid indicates whether the value is a known member of the SpanParentType enum.
+func (e SpanParentType) Valid() bool {
+	switch e {
+	case SpanParentTypeExternal:
+		return true
+	case SpanParentTypeInternal:
+		return true
+	case SpanParentTypeRoot:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SpanStatusCode.
+const (
+	Error SpanStatusCode = "Error"
+	Ok    SpanStatusCode = "Ok"
+	Unset SpanStatusCode = "Unset"
+)
+
+// Valid indicates whether the value is a known member of the SpanStatusCode enum.
+func (e SpanStatusCode) Valid() bool {
+	switch e {
+	case Error:
+		return true
+	case Ok:
+		return true
+	case Unset:
 		return true
 	default:
 		return false
@@ -1318,6 +1441,27 @@ type OverviewColumnDefinition struct {
 	Title      *string                      `json:"title,omitempty"`
 }
 
+// PieChart defines model for PieChart.
+type PieChart struct {
+	Discriminator PieChartDiscriminator `json:"_type"`
+	Calculation   *ChartCalculation     `json:"calculation,omitempty"`
+	Decimals      *int                  `json:"decimals,omitempty"`
+	Sort          *PieChartSort         `json:"sort,omitempty"`
+
+	// Type Display as a pie or donut chart. Defaults to pie when omitted.
+	Type *PieChartType `json:"type,omitempty"`
+	Unit *string       `json:"unit,omitempty"`
+}
+
+// PieChartDiscriminator defines model for PieChart._type.
+type PieChartDiscriminator string
+
+// PieChartSort defines model for PieChart.Sort.
+type PieChartSort string
+
+// PieChartType Display as a pie or donut chart. Defaults to pie when omitted.
+type PieChartType string
+
 // PresentationDefinition Component presentation definition.
 // If multiple ComponentPresentations match, `filters` are merged by filter identity with the most specific presentation winning.
 // Scalar fields like `icon` and `topology` follow most-specific-wins semantics across matching presentations.
@@ -1329,6 +1473,7 @@ type PresentationDefinition struct {
 	// Highlight Highlight presentation definition. The `fields` define the fields to show in the highlight page.
 	// If multiple ComponentPresentations match, fields are merged by `fieldId` according to binding rank.
 	// Related resources follow the same merge semantics using `resourceId` as the identity key.
+	// Links follow the same merge semantics using `linkId` as the identity key.
 	Highlight         *PresentationHighlight         `json:"highlight,omitempty"`
 	Icon              *string                        `json:"icon,omitempty"`
 	MetricPerspective *PresentationMetricPerspective `json:"metricPerspective,omitempty"`
@@ -1343,20 +1488,28 @@ type PresentationDefinition struct {
 	// - `queryTime` is intentionally absent (request-time state, not a presentation setting).
 	// Most-specific-wins merge semantics across matching ComponentPresentations.
 	Topology *TopologySettings `json:"topology,omitempty"`
+
+	// TracesPerspective Makes the Traces perspective available on components matched by this presentation.
+	// Absence of the field means the Traces perspective is not shown.
+	// Most-specific-wins merge semantics across matching ComponentPresentations: the whole
+	// section is taken from the most specific presentation that defines it, it is not merged
+	// field by field.
+	TracesPerspective *PresentationTracesPerspective `json:"tracesPerspective,omitempty"`
 }
 
 // PresentationHighlight Highlight presentation definition. The `fields` define the fields to show in the highlight page.
 // If multiple ComponentPresentations match, fields are merged by `fieldId` according to binding rank.
 // Related resources follow the same merge semantics using `resourceId` as the identity key.
+// Links follow the same merge semantics using `linkId` as the identity key.
 type PresentationHighlight struct {
 	Events  *PresentationHighlightEvents           `json:"events,omitempty"`
-	Fields  []PresentationHighlightField           `json:"fields"`
+	Fields  *[]PresentationHighlightField          `json:"fields,omitempty"`
+	Links   *[]PresentationLink                    `json:"links,omitempty"`
 	Metrics *[]PresentationHighlightMetricsSection `json:"metrics,omitempty"`
 
 	// Provisioning Provisioning section of a component in the highlight presentation. The `topologySourceSelector` field is used to identify the external component with provisioning details for this component.
 	Provisioning     *PresentationHighlightProvisioning `json:"provisioning,omitempty"`
 	RelatedResources *[]PresentationRelatedResource     `json:"relatedResources,omitempty"`
-	Title            string                             `json:"title"`
 }
 
 // PresentationHighlightEvents defines model for PresentationHighlightEvents.
@@ -1394,6 +1547,38 @@ type PresentationHighlightProvisioning struct {
 
 	// TopologySourceSelector Cel expression that selects the external component with provisioning details
 	TopologySourceSelector *string `json:"topologySourceSelector,omitempty"`
+}
+
+// PresentationLink Link definition for the highlight page. Each entry defines a navigation link shown for a component.
+// Merge semantics follow related resource rules:
+// - All presentations whose binding matches the component contribute links.
+// - Same linkId with higher specificity wins (override).
+// - Different linkId entries are appended.
+// - Display order is determined by the order field.
+// CEL expressions are evaluated against the component presentation context. The filter is evaluated first;
+// if it evaluates to false the link is omitted. If the filter includes the link but required data cannot be
+// evaluated, the resolved highlight response reports an error link.
+type PresentationLink struct {
+	// Filter Optional CEL boolean expression deciding whether the link is shown. Missing filters default to true.
+	Filter *string `json:"filter,omitempty"`
+
+	// LinkId Stable identity key for merging across presentations, analogous to fieldId and resourceId.
+	LinkId string `json:"linkId"`
+
+	// OpenInNewTab Whether the link opens in a new tab. Defaults to false.
+	OpenInNewTab *bool `json:"openInNewTab,omitempty"`
+
+	// Order Display order. Higher value means it shows first in UI.
+	Order *float64 `json:"order,omitempty"`
+
+	// Target CEL expression that returns a relative or fully-qualified link target.
+	Target *string `json:"target,omitempty"`
+
+	// Title CEL expression that returns the displayed link title.
+	Title *string `json:"title,omitempty"`
+
+	// Tooltip Optional CEL expression that returns tooltip text.
+	Tooltip *string `json:"tooltip,omitempty"`
 }
 
 // PresentationMainMenu defines model for PresentationMainMenu.
@@ -1484,6 +1669,48 @@ type PresentationRelatedResource struct {
 	TopologyQuery *string `json:"topologyQuery,omitempty"`
 }
 
+// PresentationSpanFilter Selects the spans shown in the Traces perspective for a component.
+// String-valued fields are string templates: text is taken literally and any `${...}`
+// placeholder is evaluated as a CEL expression against the component, using the same context
+// as metric perspective queries. For example `orderService` is a literal, while
+// `${tags.singleValue('service.namespace')}` resolves the tag of that name. Note that `tags`
+// maps each key to a list of values, so use `singleValue` inside a placeholder when a single
+// string is required.
+// Enum- and duration-valued fields are literals and are not evaluated.
+// Resolution is best effort: a field whose expression fails to parse or evaluate is dropped
+// from the filter and logged, the remaining fields still apply.
+type PresentationSpanFilter struct {
+	// Attributes Filter spans by 1 or more attributes
+	Attributes *map[string][]string `json:"attributes,omitempty"`
+
+	// DurationFromNanos Filter spans by duration >= value, in nanoseconds
+	DurationFromNanos *int64 `json:"durationFromNanos,omitempty"`
+
+	// DurationToNanos Filter spans by duration < value, in nanoseconds
+	DurationToNanos *int64 `json:"durationToNanos,omitempty"`
+
+	// ScopeName Filter spans by instrumentation scope name
+	ScopeName *[]string `json:"scopeName,omitempty"`
+
+	// ScopeVersion Filter spans by instrumentation scope version
+	ScopeVersion *[]string `json:"scopeVersion,omitempty"`
+
+	// ServiceName Filter spans by service name
+	ServiceName *[]string `json:"serviceName,omitempty"`
+
+	// SpanKind Filter spans by kind
+	SpanKind *[]SpanKind `json:"spanKind,omitempty"`
+
+	// SpanName Filter spans by name
+	SpanName *[]string `json:"spanName,omitempty"`
+
+	// SpanParentType Filter spans by parent type
+	SpanParentType *[]SpanParentType `json:"spanParentType,omitempty"`
+
+	// StatusCode Filter spans by status code
+	StatusCode *[]SpanStatusCode `json:"statusCode,omitempty"`
+}
+
 // PresentationSummary defines model for PresentationSummary.
 type PresentationSummary struct {
 	Metrics *[]PresentationSummaryMetric `json:"metrics,omitempty"`
@@ -1498,6 +1725,28 @@ type PresentationSummaryMetric struct {
 	Query           *string  `json:"query,omitempty"`
 	SummaryMetricId string   `json:"summaryMetricId"`
 	Unit            *string  `json:"unit,omitempty"`
+}
+
+// PresentationTracesPerspective Makes the Traces perspective available on components matched by this presentation.
+// Absence of the field means the Traces perspective is not shown.
+// Most-specific-wins merge semantics across matching ComponentPresentations: the whole
+// section is taken from the most specific presentation that defines it, it is not merged
+// field by field.
+type PresentationTracesPerspective struct {
+	// ShowTraces Set to false on a more specific presentation to suppress a Traces perspective enabled by a less specific one.
+	ShowTraces bool `json:"showTraces"`
+
+	// SpanFilter Selects the spans shown in the Traces perspective for a component.
+	// String-valued fields are string templates: text is taken literally and any `${...}`
+	// placeholder is evaluated as a CEL expression against the component, using the same context
+	// as metric perspective queries. For example `orderService` is a literal, while
+	// `${tags.singleValue('service.namespace')}` resolves the tag of that name. Note that `tags`
+	// maps each key to a list of values, so use `singleValue` inside a placeholder when a single
+	// string is required.
+	// Enum- and duration-valued fields are literals and are not evaluated.
+	// Resolution is best effort: a field whose expression fails to parse or evaluate is dropped
+	// from the filter and logged, the remaining fields still apply.
+	SpanFilter PresentationSpanFilter `json:"spanFilter"`
 }
 
 // PromqlDisplay defines model for PromqlDisplay.
@@ -1553,6 +1802,15 @@ type ReadyStatusDisplay struct {
 
 // ReadyStatusDisplayType defines model for ReadyStatusDisplay.Type.
 type ReadyStatusDisplayType string
+
+// SpanKind defines model for SpanKind.
+type SpanKind string
+
+// SpanParentType defines model for SpanParentType.
+type SpanParentType string
+
+// SpanStatusCode defines model for SpanStatusCode.
+type SpanStatusCode string
 
 // StatChart defines model for StatChart.
 type StatChart struct {
@@ -1984,6 +2242,40 @@ func (t *Chart) MergeStatChart(v StatChart) error {
 	return err
 }
 
+// AsPieChart returns the union data inside the Chart as a PieChart
+func (t Chart) AsPieChart() (PieChart, error) {
+	var body PieChart
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPieChart overwrites any union data inside the Chart as the provided PieChart
+func (t *Chart) FromPieChart(v PieChart) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"_type":"PieChart"}`))
+	t.union = b
+	return err
+}
+
+// MergePieChart performs a merge with any union data inside the Chart, using the provided PieChart
+func (t *Chart) MergePieChart(v PieChart) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"_type":"PieChart"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t Chart) Discriminator() (string, error) {
 	var discriminator struct {
 		Discriminator string `json:"_type"`
@@ -2002,6 +2294,8 @@ func (t Chart) ValueByDiscriminator() (interface{}, error) {
 		return t.AsBarChart()
 	case "GaugeChart":
 		return t.AsGaugeChart()
+	case "PieChart":
+		return t.AsPieChart()
 	case "StatChart":
 		return t.AsStatChart()
 	case "TimeSeriesChart":
