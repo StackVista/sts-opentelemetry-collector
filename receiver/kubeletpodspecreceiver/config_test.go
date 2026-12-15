@@ -28,6 +28,7 @@ func TestConfigValidate(t *testing.T) {
 		"unknown auth type":            func(c *Config) { c.AuthType = "tls" },
 		"zero interval":                func(c *Config) { c.CollectionInterval = 0 },
 		"negative timeout":             func(c *Config) { c.Timeout = -time.Second },
+		"zero timeout":                 func(c *Config) { c.Timeout = 0 },
 		"negative pod expiration":      func(c *Config) { c.PodExpirationDuration = -time.Second },
 		"endpoint with another scheme": func(c *Config) { c.Endpoint = "ftp://node:10250" },
 		"endpoint without a host":      func(c *Config) { c.Endpoint = "https://" },
@@ -57,4 +58,5 @@ func TestConfigUnmarshal(t *testing.T) {
 	assert.Equal(t, "/etc/kubelet/ca.crt", cfg.CAFile)
 	assert.True(t, cfg.InsecureSkipVerify)
 	assert.Zero(t, cfg.PodExpirationDuration)
+	assert.Equal(t, 10*time.Second, cfg.Timeout, "an unset timeout keeps its default")
 }

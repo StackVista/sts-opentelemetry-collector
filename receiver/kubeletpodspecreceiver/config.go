@@ -26,6 +26,9 @@ func (cfg *Config) Validate() error {
 	if err := cfg.ClientConfig.Validate(); err != nil {
 		return err
 	}
+	if cfg.Timeout <= 0 {
+		return errors.New("timeout must be positive")
+	}
 	if cfg.PodExpirationDuration < 0 {
 		return errors.New("pod_expiration_duration must not be negative")
 	}
