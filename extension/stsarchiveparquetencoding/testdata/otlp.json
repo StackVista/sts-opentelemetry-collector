@@ -1,0 +1,213 @@
+{
+  "resourceLogs": [
+    {
+      "schemaUrl": "https://example.org/resource-schema",
+      "resource": {
+        "entityRefs": [{
+          "schemaUrl": "https://example.org/entity-schema",
+          "type": "k8s.namespace",
+          "idKeys": ["k8s.cluster.name", "k8s.namespace.name"],
+          "descriptionKeys": []
+        }],
+        "droppedAttributesCount": 4,
+        "attributes": [
+          {
+            "key": "k8s.cluster.name",
+            "value": {
+              "stringValue": "cluster"
+            }
+          },
+          {
+            "key": "k8s.namespace.name",
+            "value": {
+              "stringValue": "namespace"
+            }
+          },
+          {
+            "key": "sts_api_key",
+            "value": {
+              "stringValue": "fixture-transport-credential"
+            }
+          },
+          {
+            "key": "resource.empty",
+            "value": {}
+          },
+          {
+            "key": "client_sts_api_key",
+            "value": {
+              "stringValue": "fixture-transport-credential"
+            }
+          },
+          {
+            "key": "server_sts_api_key",
+            "value": {
+              "stringValue": "fixture-transport-credential"
+            }
+          }
+        ]
+      },
+      "scopeLogs": [
+        {
+          "schemaUrl": "https://example.org/scope-schema",
+          "scope": {
+            "name": "fixture.library",
+            "version": "fixture",
+            "droppedAttributesCount": 2,
+            "attributes": [
+              {
+                "key": "sts_api_key",
+                "value": {
+                  "stringValue": "fixture-transport-credential"
+                }
+              },
+              {
+                "key": "scope.array",
+                "value": {
+                  "arrayValue": {
+                    "values": [
+                      {
+                        "intValue": "-7"
+                      },
+                      {
+                        "boolValue": true
+                      },
+                      {}
+                    ]
+                  }
+                }
+              },
+              {
+                "key": "client_sts_api_key",
+                "value": {
+                  "stringValue": "fixture-transport-credential"
+                }
+              },
+              {
+                "key": "server_sts_api_key",
+                "value": {
+                  "stringValue": "fixture-transport-credential"
+                }
+              }
+            ]
+          },
+          "logRecords": [
+            {
+              "timeUnixNano": "1796039999123456789",
+              "observedTimeUnixNano": "1796039999123456790",
+              "traceId": "01000000000000000000000000000000",
+              "spanId": "0200000000000000",
+              "flags": 257,
+              "eventName": "application.start",
+              "severityNumber": 17,
+              "severityText": "ERROR",
+              "droppedAttributesCount": 3,
+              "body": {
+                "kvlistValue": {
+                  "values": [
+                    {
+                      "key": "bytes",
+                      "value": {
+                        "bytesValue": "AQIA"
+                      }
+                    },
+                    {
+                      "key": "nested",
+                      "value": {
+                        "kvlistValue": {
+                          "values": [
+                            {
+                              "key": "authorization",
+                              "value": {
+                                "stringValue": "fixture-transport-credential"
+                              }
+                            },
+                            {
+                              "key": "empty",
+                              "value": {}
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "key": "client_sts_api_key",
+                      "value": {
+                        "stringValue": "fixture-transport-credential"
+                      }
+                    },
+                    {
+                      "key": "server_sts_api_key",
+                      "value": {
+                        "stringValue": "fixture-transport-credential"
+                      }
+                    }
+                  ]
+                }
+              },
+              "attributes": [
+                {
+                  "key": "sts_api_key",
+                  "value": {
+                    "stringValue": "fixture-transport-credential"
+                  }
+                },
+                {
+                  "key": "large",
+                  "value": {
+                    "intValue": "9223372036854775807"
+                  }
+                },
+                {
+                  "key": "double",
+                  "value": {
+                    "doubleValue": "NaN"
+                  }
+                },
+                {
+                  "key": "negative_zero",
+                  "value": {
+                    "doubleValue": -0.0
+                  }
+                },
+                {
+                  "key": "true",
+                  "value": {
+                    "boolValue": true
+                  }
+                },
+                {
+                  "key": "empty_string",
+                  "value": {
+                    "stringValue": ""
+                  }
+                },
+                {
+                  "key": "client_sts_api_key",
+                  "value": {
+                    "stringValue": "fixture-transport-credential"
+                  }
+                },
+                {
+                  "key": "server_sts_api_key",
+                  "value": {
+                    "stringValue": "fixture-transport-credential"
+                  }
+                }
+              ]
+            },
+            {
+              "observedTimeUnixNano": "42",
+              "body": {
+                "bytesValue": "AA=="
+              }
+            },
+            {
+              "body": {}
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -87,7 +87,7 @@ func TestLogResourceModelsVerifyCacheHits(t *testing.T) {
 	second, err := models.get(changed)
 	require.NoError(t, err)
 	require.NotSame(t, first, second)
-	require.Equal(t, int64(2), second.attributes.ints["workers"])
+	require.Equal(t, int64(2), second.attributes.Ints["workers"])
 }
 
 func TestLogResourceModelsBypassCacheForDistinctResources(t *testing.T) {
@@ -138,7 +138,7 @@ func TestLogResourceModelsDoNotTrustHashMatches(t *testing.T) {
 			require.Len(t, rows, 1)
 			require.Len(t, resources, 1)
 			require.Equal(t, 1, stats.rejected.LogRecordCount())
-			require.Equal(t, "first\xf4x\xf7first", rows[0].resource.attributes.strings["x"])
+			require.Equal(t, "first\xf4x\xf7first", rows[0].resource.attributes.Strings["x"])
 		})
 	}
 }
@@ -166,7 +166,7 @@ func TestLogResourceModelsPreserveNestedValues(t *testing.T) {
 			require.NoError(t, err)
 			require.NotSame(t, first, second)
 			require.NotEqual(t, first.resourceRef, second.resourceRef)
-			require.NotEqual(t, first.attributes.other[key], second.attributes.other[key])
+			require.NotEqual(t, first.attributes.Other[key], second.attributes.Other[key])
 			if key == "k8s.cluster.name" {
 				require.NotEqual(t, first.authScope, second.authScope)
 			}
