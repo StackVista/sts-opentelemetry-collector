@@ -137,7 +137,7 @@ def http_export(port, marker):
     payload = {"resourceLogs": [{
         "resource": {"attributes": [
             {"key": "k8s.cluster.name", "value": {"stringValue": "fixture"}},
-            {"key": "sts_api_key", "value": {"stringValue": "fixture-transport-credential"}},
+            {"key": "sts_api_key", "value": {"stringValue": f"fixture-transport-credential-{marker}"}},
         ]},
         "scopeLogs": [{"logRecords": [{
             "timeUnixNano": str(time.time_ns()),
@@ -157,7 +157,7 @@ def http_export(port, marker):
 
 def platform_config(port, grpc_port, fixture_port, hot_name, hot_config, case):
     batch_rows = 3 if case in ("aggregate", "byte_split") else 1
-    batch_bytes = 220 if case == "byte_split" else 16777216
+    batch_bytes = 155 if case == "byte_split" else 16777216
     capacity = 2 if case == "queue_full" else 64
     return f"""
 receivers:
@@ -170,6 +170,10 @@ receivers:
 connectors:
   forward: {{}}
 processors:
+  resource/removeStsApiKey:
+    attributes:
+      - key: sts_api_key
+        action: delete
   batch/logArchive:
     timeout: 5s
     send_batch_size: {batch_rows}
@@ -216,6 +220,7 @@ service:
   pipelines:
     logs:
       receivers: [otlp]
+      processors: [resource/removeStsApiKey]
       exporters: [forward]
     logs/hot:
       receivers: [forward]
@@ -261,7 +266,17 @@ def assert_hot_received(args, fixture, marker):
     wait_until(present)
 
 
-def archive_batches(fixture, clickhouse):
+def assert_resource_refs_match(clickhouse_http, rows):
+    assert len({row["ref"] for row in rows}) == 1, rows
+    query = ("SELECT hex(UUIDStringToNum(toString(ResourceRef))) FROM otel.otel_logs_v1 "
+             "WHERE Body = {marker:String} FORMAT TSV")
+    for row in rows:
+        params = urllib.parse.urlencode({"query": query, "param_marker": row["Body"]})
+        with urllib.request.urlopen(clickhouse_http + "/?" + params, timeout=5) as response:
+            assert response.read().decode().splitlines() == [row["ref"]], row
+
+
+def archive_batches(fixture, clickhouse, clickhouse_http=None):
     batches = []
     for key, body in fixture.objects.items():
         match = re.fullmatch(r"/fixture/installations/fixture/logs/(\d{4}-\d{2}-\d{2}/\d{2})/"
@@ -271,7 +286,7 @@ def archive_batches(fixture, clickhouse):
         assert object_id.version == 7, key
         timestamp = (object_id.int >> 80) / 1000
         assert match[1] == datetime.fromtimestamp(timestamp, timezone.utc).strftime("%Y-%m-%d/%H"), key
-        query = "SELECT Body, ResourceStrings, batch_id, ordinal FROM table ORDER BY ordinal FORMAT JSONEachRow"
+        query = "SELECT Body, ResourceStrings, hex(ResourceRef) AS ref, batch_id, ordinal FROM table ORDER BY ordinal FORMAT JSONEachRow"
         data = subprocess.check_output([clickhouse, "local", "--max_threads", "2", "--input-format", "Parquet",
                                         "--query", query], input=body, timeout=15)
         rows = [json.loads(line) for line in data.splitlines()]
@@ -279,6 +294,8 @@ def archive_batches(fixture, clickhouse):
         assert [int(row["ordinal"]) for row in rows] == list(range(len(rows))), key
         for row in rows:
             assert row["ResourceStrings"] == {"k8s.cluster.name": "fixture"}, row
+        if clickhouse_http:
+            assert_resource_refs_match(clickhouse_http, rows)
         assert b"fixture-transport-credential" not in body, key
         batches.append([row["Body"] for row in rows])
     return batches
@@ -311,6 +328,7 @@ def platform_case(args, directory, protocol, case):
             fixture.allow_put.clear()
         if case == "hot_failure":
             fixture.hot_status = 503
+        check_identity = bool(args.clickhouse_http and protocol == "http" and case == "aggregate")
         markers = [marker]
         run_name = protocol + "-" + case
         with collector(args.collector, config, directory, run_name):
@@ -339,7 +357,7 @@ def platform_case(args, directory, protocol, case):
             finally:
                 fixture.allow_put.set()
             wait_until(lambda: bool(fixture.objects))
-        batches = archive_batches(fixture, args.clickhouse)
+        batches = archive_batches(fixture, args.clickhouse, args.clickhouse_http if check_identity else None)
         if case == "queue_full":
             assert all(len(batch) == 1 for batch in batches), batches
             archived = [batch[0] for batch in batches]

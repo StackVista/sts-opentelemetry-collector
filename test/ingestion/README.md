@@ -43,7 +43,9 @@ python3 test/ingestion/qualify.py \
 ```
 
 The ClickHouse test uses the exporter's normal queue and polls the log table for
-each record while the S3 fault is active. Synthetic test rows remain in the
+each record while the S3 fault is active. The HTTP aggregation case rotates the
+resource transport key across three requests and compares each stored `ResourceRef`
+with its Parquet row. All three IDs must match. Synthetic test rows remain in the
 local database. The loopback OTLP hot fixture also checks that a synchronous
 hot error reaches the caller while the cold archive succeeds.
 

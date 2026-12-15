@@ -4,6 +4,8 @@ The `stsarchiveparquet` extension encodes each batch of selected OTLP logs into
 one `archive-schema-v1` Parquet file. For hot and cold ingestion together, use the
 `forward` connector to feed ClickHouse and a separate archive pipeline. Keep the
 existing OTLP receiver and ClickHouse exporter settings for your installation.
+Remove the transport key before `forward` so both exporters compute `ResourceRef`
+from the same attributes and the ID remains stable when the key rotates.
 
 ```yaml
 receivers:
@@ -14,6 +16,10 @@ receivers:
 connectors:
   forward: {}
 processors:
+  resource/removeStsApiKey:
+    attributes:
+      - key: sts_api_key
+        action: delete
   batch/logArchive:
     timeout: 2s
     send_batch_size: 512
@@ -46,6 +52,7 @@ service:
   pipelines:
     logs:
       receivers: [otlp]
+      processors: [resource/removeStsApiKey]
       exporters: [forward]
     logs/hot:
       receivers: [forward]
