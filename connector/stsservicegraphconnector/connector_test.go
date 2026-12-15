@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
-	"math"
 	"sync"
 	"testing"
 	"time"
@@ -385,7 +384,9 @@ func TestCorrectForExpiredEdges(t *testing.T) {
 		MetricsExporter: mockExporterName,
 		Dimensions:      []string{someAttribute, nonExistingAttribute},
 		Store: servicegraphconnector.StoreConfig{
-			MaxItems: testSize,
+			// Half full keeps each survivor's compensation weight below 2. In a full store a rare early
+			// survivor is weighted up to MaxItems, which no fixed tolerance can absorb.
+			MaxItems: 2 * testSize,
 			TTL:      time.Millisecond,
 		},
 	}
@@ -437,14 +438,13 @@ func TestCorrectForExpiredEdges(t *testing.T) {
 	assert.Equal(t, "traces_service_graph_request_total", total.Name())
 	n := total.Sum().DataPoints().At(0).IntValue()
 
-	// variance is determined by size of store - after expiration only 37% of the edges remained
-	// the rescheduled edges try to compensate
-	stderr := int(math.Sqrt(float64(testSize) / 0.37))
+	// About five standard deviations; without the compensation the count drops to about 600.
+	const tolerance = 150
 
 	//nolint:forbidigo
-	println(fmt.Sprintf("Testing %d close to %d (within %d)", n, testSize, 4*stderr))
-	assert.Less(t, testSize-4*stderr, int(n))
-	assert.Greater(t, testSize+4*stderr, int(n))
+	println(fmt.Sprintf("Testing %d close to %d (within %d)", n, testSize, tolerance))
+	assert.Less(t, testSize-tolerance, int(n))
+	assert.Greater(t, testSize+tolerance, int(n))
 
 	// Shutdown the connector
 	assert.NoError(t, p.Shutdown(context.Background()))
