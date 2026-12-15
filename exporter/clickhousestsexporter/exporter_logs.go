@@ -203,6 +203,7 @@ type logRowsStats struct {
 	diagnostics                        error
 }
 
+//nolint:dupl // Logs and traces have distinct pdata group types.
 func (s *logRowsStats) reject(ld plog.Logs, resourceIndex, scopeIndex, recordIndex int, err error) {
 	s.diagnostics = errors.Join(s.diagnostics, err)
 	resource := ld.ResourceLogs().At(resourceIndex)
