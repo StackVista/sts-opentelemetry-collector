@@ -41,6 +41,11 @@ func TestReceiverScrapesTheKubelet(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, summaryMetrics(fixtureSummary(t, "testdata/summary.json"), testNow()), md)
 	assert.Equal(t, 2, md.DataPointCount())
+
+	assert.Zero(t, srv.ClosedConnections())
+	require.NoError(t, s.shutdown(context.Background()))
+	require.Eventually(t, func() bool { return srv.ClosedConnections() == 1 }, 5*time.Second, time.Millisecond,
+		"shutdown closes the idle connection")
 }
 
 func TestReceiverSendsEachCollection(t *testing.T) {
@@ -71,6 +76,7 @@ func TestScrapeRejectsInvalidJSON(t *testing.T) {
 	s := newSummaryScraper(cfg, kubelettest.ServiceAccount(t, srv.Server))
 	_, err := s.scrape(context.Background())
 	require.ErrorContains(t, err, "not started")
+	require.NoError(t, s.shutdown(context.Background()), "shutdown without a start")
 	require.NoError(t, s.start(context.Background(), componenttest.NewNopHost()))
 	_, err = s.scrape(context.Background())
 	require.ErrorContains(t, err, "decode")

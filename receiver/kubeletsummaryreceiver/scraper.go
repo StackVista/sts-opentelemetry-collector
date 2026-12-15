@@ -33,6 +33,13 @@ func (s *summaryScraper) start(context.Context, component.Host) error {
 	return nil
 }
 
+func (s *summaryScraper) shutdown(context.Context) error {
+	if s.client != nil {
+		s.client.CloseIdleConnections()
+	}
+	return nil
+}
+
 func (s *summaryScraper) scrape(ctx context.Context) (pmetric.Metrics, error) {
 	if s.client == nil {
 		return pmetric.NewMetrics(), errors.New("the kubelet client is not started")
