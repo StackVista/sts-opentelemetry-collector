@@ -30,11 +30,13 @@ A missing or misnamed component in the BOM makes `validate` fail, breaking the b
   This is the fixture that exercises the `span_metrics` connector and the `debug` exporter.
 - `configs/node-collector.yaml` — de-templated copy of the node collector config from
   `helm-charts-internal/stable/suse-observability-agent/templates/otel/nodecollector/configmap.yaml`.
-  It covers kubeletstats, the kubelet/cAdvisor/probe/SLI Prometheus jobs, hostmetrics, k8sattributes,
-  the Agent V2 transforms, cumulative-to-delta and delta-to-rate, the native-series filter, the
+  It covers kubeletstats, kubeletpodspec, kubeletsummary, filenr, the kubelet/cAdvisor/probe/SLI
+  Prometheus jobs, hostmetrics, k8simageid, k8sattributes, the Agent V2 transforms,
+  cumulative-to-delta and delta-to-rate, the metricsgeneration IO await rules, the native-series
+  filter, the Pod-annotation checks (receiver_creator, k8s_observer, groupbyattrs), the
   health_check/pprof/bearertokenauth extensions and the self-telemetry Prometheus exporter. Helm
   values are resolved to their defaults; loopback endpoints, a synthetic token, host root path `/`,
-  `HOSTNAME` for the node filter and `auth_type: none` for kubeletstats replace the runtime
+  `HOSTNAME` for the node filter and `auth_type: none` for the kubelet clients replace the runtime
   environment.
 
 ## Keeping these in sync

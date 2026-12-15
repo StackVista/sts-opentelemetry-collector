@@ -1,10 +1,12 @@
 # De-templated copy of the node collector config from
 # helm-charts-internal/stable/suse-observability-agent/templates/otel/nodecollector/configmap.yaml
-# (chart PR #383 / issue #686). Helm values are resolved to their defaults and the ${env:...}
-# references are replaced with literals so the collector validate subcommand can load it without
-# a running environment. The host root path is /, the kubelet credentials are inlined, and the
-# k8sattributes node filter uses HOSTNAME and kubeletstats uses auth_type none so validate can run
-# outside a cluster. The chart also passes --feature-gates=-receiver.hostmetricsreceiver.UseLinuxMemAvailable.
+# (chart PRs #383 and #518 / issues #686 and stackstate#1343). Helm values are resolved to their
+# defaults and the ${env:...} references are replaced with literals so the collector validate
+# subcommand can load it without a running environment. The host root path is /, the kubelet
+# credentials are inlined, the k8sattributes node filter uses HOSTNAME, and the kubelet clients
+# (kubeletstats, kubeletpodspec, kubeletsummary, k8simageid) use auth_type none so validate can run
+# outside a cluster. The chart also passes
+# --feature-gates=-receiver.hostmetricsreceiver.UseLinuxMemAvailable,metricsgeneration.MatchAttributes.
 # Keep this in sync with the chart config and review it with #686.
 
 receivers:
@@ -38,6 +40,27 @@ receivers:
     insecure_skip_verify: true
     ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
 
+  kubeletsummary:
+    collection_interval: 30s
+    endpoint: https://127.0.0.1:10250
+    auth_type: none
+    insecure_skip_verify: true
+    ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+
+  filenr:
+    root_path: /
+    collection_interval: 30s
+
+  # Agent V2's Pod-annotation openmetrics checks: one receiver per annotated container, one scrape job per instance.
+  receiver_creator/ad:
+    watch_observers: [k8s_observer]
+    receivers:
+      prometheus/ad:
+        rule: "type == \"pod.container\" && (\n  ((\"ad.stackstate.com/\" + container_name + \".check_names\") in pod.annotations\n    && \"openmetrics\" in fromJSON(pod.annotations[\"ad.stackstate.com/\" + container_name + \".check_names\"])\n    && (pod.annotations[\"ad.stackstate.com/\" + container_name + \".instances\"] ?? \"\") contains \"prometheus_url\")\n  || ((\"ad.stackstate.com/\" + container_name + \".checks\") in pod.annotations\n    && \"openmetrics\" in fromJSON(pod.annotations[\"ad.stackstate.com/\" + container_name + \".checks\"])\n    && pod.annotations[\"ad.stackstate.com/\" + container_name + \".checks\"] contains \"prometheus_url\"))"
+        config:
+          config:
+            scrape_configs: "`let k = \"ad.stackstate.com/\" + container_name;\nlet insts = (k + \".check_names\") in pod.annotations\n  ? (let names = fromJSON(pod.annotations[k + \".check_names\"]);\n     let raw = fromJSON(pod.annotations[k + \".instances\"]);\n     flatten(map(filter(0..(len(names) - 1), names[#] == \"openmetrics\"),\n       type(raw[#]) == \"array\" ? raw[#] : [raw[#]])))\n  : fromJSON(pod.annotations[k + \".checks\"]).openmetrics.instances;\nmap(filter(insts, \"prometheus_url\" in #), let i = #; let ix = #index;\n  let u = replace(i.prometheus_url, \"%%host%%\", endpoint);\n  let p = split(u, \"/\");\n  let names = flatten(map(i.metrics ?? [\"*\"], type(#) == \"map\" ? keys(#) : [#]));\n  {\n    \"job_name\": \"ad/\" + pod.namespace + \"/\" + pod.name + \"/\" + container_name + \"/\" + string(ix),\n    \"scrape_interval\": \"40s\",\n    \"scrape_timeout\": \"10s\",\n    \"fallback_scrape_protocol\": \"PrometheusText0.0.4\",\n    \"scheme\": trimSuffix(p[0], \":\"),\n    \"metrics_path\": \"/\" + join(p[3:], \"/\"),\n    \"static_configs\": [{\n      \"targets\": [p[2]],\n      \"labels\": {\n        \"sts_ad_namespace\": i.namespace ?? \"\",\n        \"sts_ad_renames\": \"{\" + join(flatten(map(filter(i.metrics ?? [], type(#) == \"map\"), let m = #; map(keys(m), toJSON(#) + \":\" + toJSON(m[#])))), \",\") + \"}\",\n        \"sts_ad_type_overrides\": \"{\" + join(map(keys(i.type_overrides ?? {}), toJSON(#) + \":\" + toJSON(i.type_overrides[#])), \",\") + \"}\"\n      }\n    }],\n    \"metric_relabel_configs\": [{\n      \"source_labels\": [\"__name__\"],\n      \"action\": \"keep\",\n      \"regex\": \"(?:\" + join(map(names, replace(#, \"*\", \".*\")), \"|\") + \")(?:_total|_bucket|_sum|_count)?\"\n    }, {\n      \"source_labels\": [\"__name__\", \"le\"],\n      \"regex\": \"(.+)_bucket;.+\",\n      \"target_label\": \"__name__\",\n      \"replacement\": \"$${1}:bucket\"\n    }]\n  })`"
+
   prometheus/cadvisor:
     config:
       scrape_configs:
@@ -65,6 +88,12 @@ receivers:
             - source_labels: [__name__, pod]
               regex: container_network_.+;
               action: drop
+            # Pod UID from the cgroup path (systemd uses _ for -), so series match their Pod by UID rather than by a name a replacement may reuse.
+            # Static Pods use an undashed config hash, which k8sattributes cannot match, so they keep matching by name.
+            - source_labels: [id]
+              regex: .*pod([0-9a-f]{8})[-_]([0-9a-f]{4})[-_]([0-9a-f]{4})[-_]([0-9a-f]{4})[-_]([0-9a-f]{12})([./].*)?
+              target_label: sts_cgroup_pod_uid
+              replacement: $$1-$$2-$$3-$$4-$$5
             - regex: id|image|name
               action: labeldrop
 
@@ -377,6 +406,7 @@ processors:
     check_interval: 5s
     limit_percentage: 80
     spike_limit_percentage: 25
+  # Scraped kubelet series carry the pod only as datapoint labels; move them to the resource so k8sattributes can enrich them per pod and container.
   transform/scrape-pod:
     error_mode: ignore
     metric_statements:
@@ -384,6 +414,8 @@ processors:
         statements:
           - set(attributes["k8s.namespace.name"], attributes["namespace"]) where attributes["pod"] != nil and attributes["namespace"] != nil
           - set(attributes["k8s.pod.name"], attributes["pod"]) where attributes["pod"] != nil and attributes["namespace"] != nil
+          - set(attributes["k8s.pod.uid"], attributes["sts_cgroup_pod_uid"]) where attributes["k8s.pod.name"] != nil and attributes["sts_cgroup_pod_uid"] != nil
+          - delete_key(attributes, "sts_cgroup_pod_uid")
           - set(attributes["k8s.container.name"], attributes["container"]) where attributes["k8s.pod.name"] != nil and attributes["container"] != nil and attributes["container"] != ""
           - delete_key(attributes, "container") where attributes["k8s.pod.name"] != nil
           - delete_key(attributes, "pod") where attributes["k8s.pod.name"] != nil
@@ -392,6 +424,7 @@ processors:
     keys:
       - k8s.namespace.name
       - k8s.pod.name
+      - k8s.pod.uid
       - k8s.container.name
   transform/pod-level:
     error_mode: ignore
@@ -401,6 +434,12 @@ processors:
       - context: resource
         statements:
           - set(attributes["sts.pod_level"], true) where (attributes["k8s.pod.uid"] != nil or attributes["k8s.pod.name"] != nil) and attributes["k8s.container.name"] == nil
+  # Agent V2's image_id is the container status imageID, which k8sattributes does not expose. Its kubelet settings match kubeletpodspec's, so the two share one /pods read.
+  k8simageid:
+    endpoint: https://127.0.0.1:10250
+    auth_type: none
+    insecure_skip_verify: true
+    ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
   k8sattributes:
     auth_type: serviceAccount
     passthrough: false
@@ -599,7 +638,52 @@ processors:
       # Agent V2's io check rounds its gauges to two decimals.
       - context: datapoint
         statements:
-          - set(value_double, Double(Int(value_double * 100.0 + 0.5)) / 100.0) where IsMatch(metric.name, "^system[.]io[.](avg_q_sz|util)$")
+          - set(value_double, Double(Int(value_double * 100.0 + 0.5)) / 100.0) where IsMatch(metric.name, "^system[.]io[.](avg_q_sz|util|await|r_await|w_await)$")
+  # Agent V2's io check: await is the time per completed IO, per direction and in total, in ms.
+  transform/io-await:
+    error_mode: ignore
+    metric_statements:
+      - context: metric
+        statements:
+          - copy_metric(name="sts.io.await.time") where metric.name == "system.disk.operation_time"
+          - copy_metric(name="sts.io.r_await.time") where metric.name == "system.disk.operation_time"
+          - copy_metric(name="sts.io.w_await.time") where metric.name == "system.disk.operation_time"
+          - copy_metric(name="sts.io.await.ops") where metric.name == "system.disk.operations"
+          - copy_metric(name="sts.io.r_await.ops") where metric.name == "system.disk.operations"
+          - copy_metric(name="sts.io.w_await.ops") where metric.name == "system.disk.operations"
+      - context: datapoint
+        statements:
+          - set(value_double, 0.0) where metric.name == "sts.io.r_await.time" and attributes["direction"] != "read"
+          - set(value_double, 0.0) where metric.name == "sts.io.w_await.time" and attributes["direction"] != "write"
+          - set(value_int, 0) where metric.name == "sts.io.r_await.ops" and attributes["direction"] != "read"
+          - set(value_int, 0) where metric.name == "sts.io.w_await.ops" and attributes["direction"] != "write"
+      - context: metric
+        statements:
+          - aggregate_on_attributes("sum", ["device"]) where IsMatch(metric.name, "^sts[.]io[.]")
+      - context: datapoint
+        statements:
+          # Agent V2 divides whole milliseconds; hostmetrics reports seconds.
+          - set(value_double, Double(Int(value_double * 1000.0 + 0.5))) where IsMatch(metric.name, "^sts[.]io[.].+[.]time$")
+          # Agent V2 sends 0 for a device that completed no IO; its time delta is then 0 too, and metricsgeneration drops division by zero.
+          - set(value_int, 1) where IsMatch(metric.name, "^sts[.]io[.].+[.]ops$") and value_int == 0
+  # Needs the metricsgeneration.MatchAttributes feature gate to divide per device.
+  metricsgeneration/io-await:
+    rules:
+      - name: system.io.await
+        type: calculate
+        metric1: sts.io.await.time
+        metric2: sts.io.await.ops
+        operation: divide
+      - name: system.io.r_await
+        type: calculate
+        metric1: sts.io.r_await.time
+        metric2: sts.io.r_await.ops
+        operation: divide
+      - name: system.io.w_await
+        type: calculate
+        metric1: sts.io.w_await.time
+        metric2: sts.io.w_await.ops
+        operation: divide
   cumulativetodelta:
     include:
       metrics:
@@ -622,6 +706,7 @@ processors:
         - container_pressure_memory_waiting_seconds_total
         - system.disk.io
         - system.disk.operations
+        - system.disk.operation_time
         - system.disk.weighted_io_time
         - system.disk.io_time
         - kubernetes.kubelet.evictions
@@ -712,6 +797,7 @@ processors:
           - delete_key(resource.attributes, "k8s.cluster.name") where IsMatch(metric.name, "^(system|kubernetes[.](slis|apiserver|rest|go_threads|go_goroutines|node|runtime)|kubernetes[.]kubelet[.](cpu|memory|cpu_manager|evictions|pleg|pod|runtime))([.]|$)")
           - convert_sum_to_gauge() where metric.type == METRIC_DATA_TYPE_SUM
           - set(metric.unit, "")
+  # Pod provider series are tagged at Low or Orchestrator cardinality, which carry neither tag.
   transform/podspec-cardinality:
     error_mode: ignore
     metric_statements:
@@ -719,6 +805,7 @@ processors:
         statements:
           - delete_key(attributes, "display_container_name") where attributes["container_id"] == nil
           - delete_key(attributes, "kube_ownerref_name") where attributes["pod_name"] == nil
+  # Agent V2's cAdvisor provider overwrites the pod provider's kubernetes.memory.limits.
   filter/podspec:
     error_mode: ignore
     metrics:
@@ -728,7 +815,7 @@ processors:
     error_mode: ignore
     metrics:
       metric:
-        - 'not IsMatch(metric.name, "^(container[.]cpu[.]elapsed[.]periods|container[.]cpu[.]throttled|container[.]cpu[.]throttled[.]periods|container[.]cpu[.]usage|container[.]io[.]read|container[.]io[.]read[.]operations|container[.]io[.]write|container[.]io[.]write[.]operations|container[.]memory[.]cache|container[.]memory[.]kernel|container[.]memory[.]rss|container[.]memory[.]usage|container[.]pid[.]thread_count|kubernetes[.]kubelet[.]volume[.]stats[.]available_bytes|kubernetes[.]kubelet[.]volume[.]stats[.]capacity_bytes|kubernetes[.]kubelet[.]volume[.]stats[.]inodes|kubernetes[.]kubelet[.]volume[.]stats[.]inodes_used|kubernetes[.]kubelet[.]volume[.]stats[.]used_bytes|kubernetes[.]memory[.]limits|system[.]cpu[.]idle|system[.]cpu[.]iowait|system[.]cpu[.]system|system[.]cpu[.]user|system[.]io[.]rkb_s|system[.]io[.]wkb_s|system[.]load[.]norm[.]1|system[.]load[.]norm[.]15|system[.]load[.]norm[.]5|system[.]mem[.]buffered|system[.]mem[.]cached|system[.]mem[.]total|system[.]mem[.]usable|system[.]mem[.]used|system[.]swap[.]free|system[.]swap[.]total|container[.]cpu[.]partial_stall|container[.]io[.]partial_stall|container[.]memory[.]oom_events|container[.]memory[.]partial_stall|container[.]memory[.]usage[.]peak|container[.]memory[.]working_set|container[.]pid[.]open_files|container[.]pid[.]thread_limit|system[.]cpu[.]stolen|system[.]disk[.]free|system[.]disk[.]in_use|system[.]disk[.]total|system[.]disk[.]used|system[.]disk[.]utilized|system[.]fs[.]inodes[.]free|system[.]fs[.]inodes[.]total|system[.]fs[.]inodes[.]used|system[.]io[.]avg_q_sz|system[.]io[.]r_s|system[.]io[.]util|system[.]io[.]w_s|kubernetes[.]apiserver[.]certificate[.]expiration[.]count|kubernetes[.]apiserver[.]certificate[.]expiration[.]sum|kubernetes[.]containers[.]last_state[.]terminated|kubernetes[.]containers[.]last_state[.]waiting|kubernetes[.]containers[.]running|kubernetes[.]containers[.]state[.]terminated|kubernetes[.]containers[.]state[.]waiting|kubernetes[.]ephemeral-storage[.]limits|kubernetes[.]ephemeral-storage[.]requests|kubernetes[.]ephemeral_storage[.]usage|kubernetes[.]go_goroutines|kubernetes[.]go_threads|kubernetes[.]kubelet[.]container[.]log_filesystem[.]used_bytes|kubernetes[.]kubelet[.]cpu[.]usage|kubernetes[.]kubelet[.]cpu_manager[.]pinning_errors_total|kubernetes[.]kubelet[.]cpu_manager[.]pinning_requests_total|kubernetes[.]kubelet[.]evictions|kubernetes[.]kubelet[.]memory[.]usage|kubernetes[.]kubelet[.]pleg[.]discard_events|kubernetes[.]kubelet[.]pleg[.]last_seen|kubernetes[.]kubelet[.]pleg[.]relist_duration[.]count|kubernetes[.]kubelet[.]pleg[.]relist_duration[.]sum|kubernetes[.]kubelet[.]pleg[.]relist_interval[.]count|kubernetes[.]kubelet[.]pleg[.]relist_interval[.]sum|kubernetes[.]kubelet[.]pod[.]start[.]duration[.]count|kubernetes[.]kubelet[.]pod[.]start[.]duration[.]sum|kubernetes[.]kubelet[.]pod[.]worker[.]duration[.]count|kubernetes[.]kubelet[.]pod[.]worker[.]duration[.]sum|kubernetes[.]kubelet[.]pod[.]worker[.]start[.]duration[.]count|kubernetes[.]kubelet[.]pod[.]worker[.]start[.]duration[.]sum|kubernetes[.]kubelet[.]runtime[.]errors|kubernetes[.]kubelet[.]runtime[.]operations|kubernetes[.]kubelet[.]runtime[.]operations[.]duration[.]count|kubernetes[.]kubelet[.]runtime[.]operations[.]duration[.]sum|kubernetes[.]kubelet[.]volume[.]stats[.]inodes_free|kubernetes[.]liveness_probe[.]failure[.]total|kubernetes[.]liveness_probe[.]success[.]total|kubernetes[.]liveness_probe[.]unknown[.]total|kubernetes[.]network[.]rx_bytes|kubernetes[.]network[.]rx_dropped|kubernetes[.]network[.]rx_errors|kubernetes[.]network[.]tx_bytes|kubernetes[.]network[.]tx_dropped|kubernetes[.]network[.]tx_errors|kubernetes[.]node[.]filesystem[.]usage|kubernetes[.]pod[.]resize[.]pending|kubernetes[.]pod[.]terminating[.]duration|kubernetes[.]pods[.]expired|kubernetes[.]pods[.]running|kubernetes[.]readiness_probe[.]failure[.]total|kubernetes[.]readiness_probe[.]success[.]total|kubernetes[.]readiness_probe[.]unknown[.]total|kubernetes[.]rest[.]client[.]latency[.]count|kubernetes[.]rest[.]client[.]latency[.]sum|kubernetes[.]rest[.]client[.]requests|kubernetes[.]runtime[.]cpu[.]usage|kubernetes[.]runtime[.]memory[.]usage|kubernetes[.]slis[.]kubernetes_healthcheck|kubernetes[.]slis[.]kubernetes_healthchecks_total|kubernetes[.]startup_probe[.]failure[.]total|kubernetes[.]startup_probe[.]success[.]total|kubernetes[.]startup_probe[.]unknown[.]total|system[.]uptime)$")'
+        - 'not IsMatch(metric.name, "^(container[.]cpu[.]elapsed[.]periods|container[.]cpu[.]throttled|container[.]cpu[.]throttled[.]periods|container[.]cpu[.]usage|container[.]io[.]read|container[.]io[.]read[.]operations|container[.]io[.]write|container[.]io[.]write[.]operations|container[.]memory[.]cache|container[.]memory[.]kernel|container[.]memory[.]rss|container[.]memory[.]usage|container[.]pid[.]thread_count|kubernetes[.]kubelet[.]volume[.]stats[.]available_bytes|kubernetes[.]kubelet[.]volume[.]stats[.]capacity_bytes|kubernetes[.]kubelet[.]volume[.]stats[.]inodes|kubernetes[.]kubelet[.]volume[.]stats[.]inodes_used|kubernetes[.]kubelet[.]volume[.]stats[.]used_bytes|kubernetes[.]memory[.]limits|system[.]cpu[.]idle|system[.]cpu[.]iowait|system[.]cpu[.]system|system[.]cpu[.]user|system[.]fs[.]file_handles[.]max|system[.]fs[.]file_handles[.]used|system[.]io[.]rkb_s|system[.]io[.]wkb_s|system[.]load[.]norm[.]1|system[.]load[.]norm[.]15|system[.]load[.]norm[.]5|system[.]mem[.]buffered|system[.]mem[.]cached|system[.]mem[.]total|system[.]mem[.]usable|system[.]mem[.]used|system[.]swap[.]free|system[.]swap[.]total|container[.]cpu[.]partial_stall|container[.]io[.]partial_stall|container[.]memory[.]oom_events|container[.]memory[.]partial_stall|container[.]memory[.]usage[.]peak|container[.]memory[.]working_set|container[.]pid[.]open_files|container[.]pid[.]thread_limit|system[.]cpu[.]stolen|system[.]disk[.]free|system[.]disk[.]in_use|system[.]disk[.]total|system[.]disk[.]used|system[.]disk[.]utilized|system[.]fs[.]inodes[.]free|system[.]fs[.]inodes[.]total|system[.]fs[.]inodes[.]used|system[.]io[.]avg_q_sz|system[.]io[.]await|system[.]io[.]r_await|system[.]io[.]r_s|system[.]io[.]util|system[.]io[.]w_await|system[.]io[.]w_s|kubernetes[.]apiserver[.]certificate[.]expiration[.]count|kubernetes[.]apiserver[.]certificate[.]expiration[.]sum|kubernetes[.]containers[.]last_state[.]terminated|kubernetes[.]containers[.]last_state[.]waiting|kubernetes[.]containers[.]running|kubernetes[.]containers[.]state[.]terminated|kubernetes[.]containers[.]state[.]waiting|kubernetes[.]ephemeral-storage[.]limits|kubernetes[.]ephemeral-storage[.]requests|kubernetes[.]ephemeral_storage[.]usage|kubernetes[.]go_goroutines|kubernetes[.]go_threads|kubernetes[.]kubelet[.]container[.]log_filesystem[.]used_bytes|kubernetes[.]kubelet[.]cpu[.]usage|kubernetes[.]kubelet[.]cpu_manager[.]pinning_errors_total|kubernetes[.]kubelet[.]cpu_manager[.]pinning_requests_total|kubernetes[.]kubelet[.]evictions|kubernetes[.]kubelet[.]memory[.]usage|kubernetes[.]kubelet[.]pleg[.]discard_events|kubernetes[.]kubelet[.]pleg[.]last_seen|kubernetes[.]kubelet[.]pleg[.]relist_duration[.]count|kubernetes[.]kubelet[.]pleg[.]relist_duration[.]sum|kubernetes[.]kubelet[.]pleg[.]relist_interval[.]count|kubernetes[.]kubelet[.]pleg[.]relist_interval[.]sum|kubernetes[.]kubelet[.]pod[.]start[.]duration[.]count|kubernetes[.]kubelet[.]pod[.]start[.]duration[.]sum|kubernetes[.]kubelet[.]pod[.]worker[.]duration[.]count|kubernetes[.]kubelet[.]pod[.]worker[.]duration[.]sum|kubernetes[.]kubelet[.]pod[.]worker[.]start[.]duration[.]count|kubernetes[.]kubelet[.]pod[.]worker[.]start[.]duration[.]sum|kubernetes[.]kubelet[.]runtime[.]errors|kubernetes[.]kubelet[.]runtime[.]operations|kubernetes[.]kubelet[.]runtime[.]operations[.]duration[.]count|kubernetes[.]kubelet[.]runtime[.]operations[.]duration[.]sum|kubernetes[.]kubelet[.]volume[.]stats[.]inodes_free|kubernetes[.]liveness_probe[.]failure[.]total|kubernetes[.]liveness_probe[.]success[.]total|kubernetes[.]liveness_probe[.]unknown[.]total|kubernetes[.]network[.]rx_bytes|kubernetes[.]network[.]rx_dropped|kubernetes[.]network[.]rx_errors|kubernetes[.]network[.]tx_bytes|kubernetes[.]network[.]tx_dropped|kubernetes[.]network[.]tx_errors|kubernetes[.]node[.]filesystem[.]usage|kubernetes[.]node[.]image[.]filesystem[.]usage|kubernetes[.]node[.]image[.]filesystem[.]usage_pct|kubernetes[.]pod[.]resize[.]pending|kubernetes[.]pod[.]terminating[.]duration|kubernetes[.]pods[.]expired|kubernetes[.]pods[.]running|kubernetes[.]readiness_probe[.]failure[.]total|kubernetes[.]readiness_probe[.]success[.]total|kubernetes[.]readiness_probe[.]unknown[.]total|kubernetes[.]rest[.]client[.]latency[.]count|kubernetes[.]rest[.]client[.]latency[.]sum|kubernetes[.]rest[.]client[.]requests|kubernetes[.]runtime[.]cpu[.]usage|kubernetes[.]runtime[.]memory[.]usage|kubernetes[.]slis[.]kubernetes_healthcheck|kubernetes[.]slis[.]kubernetes_healthchecks_total|kubernetes[.]startup_probe[.]failure[.]total|kubernetes[.]startup_probe[.]success[.]total|kubernetes[.]startup_probe[.]unknown[.]total|system[.]uptime)$")'
       datapoint:
         # cAdvisor reports 0 kernel memory on cgroup v2; Agent V2 reads it from memory.stat instead.
         - 'metric.name == "container.memory.kernel" and value_double == 0.0'
@@ -746,6 +833,61 @@ processors:
           - set(attributes["service.name"], "suse-observability-agent-node-collector")
           - set(attributes["service.instance.id"], attributes["k8s.pod.uid"]) where attributes["service.instance.id"] == nil and attributes["k8s.pod.uid"] != nil
           - delete_key(attributes, "k8s.pod.ip")
+  filter/ad-internal:
+    error_mode: ignore
+    metrics:
+      metric:
+        - 'metric.name == "up" or IsMatch(metric.name, "^scrape_(duration_seconds|samples_scraped|samples_post_metric_relabeling|series_added)$")'
+  # The per-instance options travel as target labels.
+  groupbyattrs/ad:
+    keys: [sts_ad_namespace, sts_ad_renames, sts_ad_type_overrides]
+  # receiver_creator sets the image name with its tag, which stops k8sattributes from setting it.
+  transform/ad-pre:
+    error_mode: ignore
+    metric_statements:
+      - context: resource
+        statements:
+          - delete_key(attributes, "container.image.name")
+  # Agent V2's openmetrics check names: summaries and histograms split into _sum, _count, _quantile and _bucket series, _total stripped from counters, then the instance's renames and namespace.
+  transform/ad-shape:
+    error_mode: ignore
+    metric_statements:
+      - context: metric
+        statements:
+          - convert_summary_quantile_val_to_gauge("quantile", "_quantile") where metric.type == METRIC_DATA_TYPE_SUMMARY
+          - extract_sum_metric(false, "_sum") where metric.type == METRIC_DATA_TYPE_HISTOGRAM
+          - extract_count_metric(false, "_count") where metric.type == METRIC_DATA_TYPE_HISTOGRAM
+      - context: datapoint
+        statements:
+          - convert_summary_sum_val_to_sum("cumulative", false, "_sum") where metric.type == METRIC_DATA_TYPE_SUMMARY
+          - convert_summary_count_val_to_sum("cumulative", false, "_count") where metric.type == METRIC_DATA_TYPE_SUMMARY
+      - context: metric
+        statements:
+          # Buckets arrive as <name>:bucket gauges so le keeps its exposed formatting.
+          - replace_pattern(metric.name, ":bucket$", "_bucket")
+          - replace_pattern(metric.name, "_total$", "") where metric.type == METRIC_DATA_TYPE_SUM and metric.is_monotonic == true
+          - replace_pattern(metric.name, "_total$", "") where metric.type == METRIC_DATA_TYPE_GAUGE and ParseJSON(resource.attributes["sts_ad_type_overrides"])[metric.name] == "counter"
+          - set(metric.name, ParseJSON(resource.attributes["sts_ad_renames"])[metric.name]) where ParseJSON(resource.attributes["sts_ad_renames"])[metric.name] != nil
+          - set(metric.name, Concat([resource.attributes["sts_ad_namespace"], metric.name], ".")) where resource.attributes["sts_ad_namespace"] != nil and resource.attributes["sts_ad_namespace"] != ""
+      - context: datapoint
+        statements:
+          # Agent V2 formats quantiles as Python's float() does.
+          - set(attributes["quantile"], Format("%v", [attributes["quantile"]])) where IsMatch(metric.name, "_quantile$") and attributes["quantile"] != nil
+          - set(attributes["quantile"], Concat([attributes["quantile"], ".0"], "")) where IsMatch(metric.name, "_quantile$") and IsMatch(attributes["quantile"], "^-?[0-9]+$")
+  filter/ad-originals:
+    error_mode: ignore
+    metrics:
+      metric:
+        - 'metric.type == METRIC_DATA_TYPE_SUMMARY or metric.type == METRIC_DATA_TYPE_HISTOGRAM'
+  # Check series are tagged at Orchestrator cardinality; the observer only reports running Pods.
+  transform/ad-labels:
+    error_mode: ignore
+    metric_statements:
+      - context: resource
+        statements:
+          - delete_key(attributes, "container_id")
+          - delete_key(attributes, "display_container_name")
+          - set(attributes["pod_phase"], "running")
   batch: {}
 
 exporters:
@@ -773,6 +915,10 @@ extensions:
   bearertokenauth:
     scheme: SUSEObservability
     token: validate-token
+  k8s_observer:
+    auth_type: serviceAccount
+    node: validate-node
+    observe_pods: true
 
 service:
   telemetry:
@@ -785,11 +931,11 @@ service:
               prometheus:
                 host: 0.0.0.0
                 port: 8888
-  extensions: [health_check, pprof, bearertokenauth]
+  extensions: [health_check, pprof, bearertokenauth, k8s_observer]
   pipelines:
     metrics/native:
-      receivers: [kubeletstats, prometheus/cadvisor, prometheus/kubelet, prometheus/probes, prometheus/slis, hostmetrics]
-      processors: [memory_limiter, transform/scrape-pod, groupbyattrs/pod, transform/pod-level, k8sattributes, transform/node-identity, cumulativetodelta, deltatorate, transform/resource-compat, transform/agent-v2-labels, filter/contract, batch]
+      receivers: [kubeletstats, prometheus/cadvisor, prometheus/kubelet, prometheus/probes, prometheus/slis, kubeletsummary, hostmetrics, filenr]
+      processors: [memory_limiter, transform/scrape-pod, groupbyattrs/pod, transform/pod-level, k8simageid, k8sattributes, transform/node-identity, cumulativetodelta, transform/io-await, metricsgeneration/io-await, deltatorate, transform/resource-compat, transform/agent-v2-labels, filter/contract, batch]
       exporters: [otlphttp/suse-observability]
     metrics/podspec:
       receivers: [kubeletpodspec]
@@ -798,4 +944,8 @@ service:
     metrics/self:
       receivers: [prometheus/self]
       processors: [memory_limiter, k8sattributes, transform/self-metrics, batch]
+      exporters: [otlphttp/suse-observability]
+    metrics/annotation-checks:
+      receivers: [receiver_creator/ad]
+      processors: [memory_limiter, filter/ad-internal, groupbyattrs/ad, transform/ad-pre, k8simageid, k8sattributes, transform/node-identity, transform/ad-shape, filter/ad-originals, transform/agent-v2-labels, transform/ad-labels, batch]
       exporters: [otlphttp/suse-observability]
