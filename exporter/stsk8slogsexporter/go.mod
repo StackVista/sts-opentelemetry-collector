@@ -3,7 +3,7 @@ module github.com/stackvista/sts-opentelemetry-collector/exporter/stsk8slogsexpo
 go 1.27.5
 
 require (
-	github.com/StackVista/stackstate-receiver-go-client v0.0.0-20261021065957-0eec368dd97e
+	github.com/StackVista/stackstate-receiver-go-client v0.0.0-20261214102103-f0cec6cbdfbc
 	github.com/golang/snappy v1.0.0
 	github.com/google/uuid v1.6.0
 	github.com/stackvista/sts-opentelemetry-collector/common v0.0.0
