@@ -96,12 +96,12 @@ func TestTypedSpanRowsPreserveEnvelopeAndTypes(t *testing.T) {
 	require.JSONEq(t, `{"kvlistValue":{"values":[{"key":"nested","value":{"stringValue":"value"}}]}}`, row.attributes.other["object"])
 	require.Equal(t, []string{"exception"}, row.events.names)
 	require.Equal(t, time.Unix(0, 1793707200123456790).UTC(), row.events.times[0])
-	require.JSONEq(t, `{"intValue":"9223372036854775807"}`, row.events.attributes[0]["event-int"])
-	require.JSONEq(t, `{"bytesValue":""}`, row.events.attributes[0]["event-bytes"])
+	require.Equal(t, "9223372036854775807", row.events.attributes[0]["event-int"])
+	require.Equal(t, "", row.events.attributes[0]["event-bytes"])
 	require.Equal(t, string([]byte{0xab, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}), row.links.traceIDs[0])
 	require.Equal(t, string([]byte{0xcd, 0, 0, 0, 0, 0, 0, 0}), row.links.spanIDs[0])
 	require.Equal(t, []string{"link=state"}, row.links.traceStates)
-	require.JSONEq(t, `{"kvlistValue":{"values":[{"key":"flag","value":{"boolValue":true}}]}}`, row.links.attributes[0]["link-map"])
+	require.JSONEq(t, `{"flag":true}`, row.links.attributes[0]["link-map"])
 	require.Equal(t, []string{"k8s.cluster.name:cluster", "k8s.scope:cluster/namespace"}, row.resource.authScope)
 	marshaler := ptrace.ProtoMarshaler{}
 	before, err := marshaler.MarshalTraces(original)
@@ -109,6 +109,71 @@ func TestTypedSpanRowsPreserveEnvelopeAndTypes(t *testing.T) {
 	after, err := marshaler.MarshalTraces(input)
 	require.NoError(t, err)
 	require.Equal(t, before, after, "encoding must not mutate input")
+}
+
+func TestTypedSpanDetailsMatchLegacyAttributeText(t *testing.T) {
+	td, err := (&ptrace.JSONUnmarshaler{}).UnmarshalTraces([]byte(`{"resourceSpans":[{"scopeSpans":[{"spans":[{"attributes":[
+		{"key":"exception.message","value":{"stringValue":"UNAVAILABLE"}},
+		{"key":"message.id","value":{"intValue":"1"}},
+		{"key":"flag","value":{"boolValue":false}},
+		{"key":"minimum","value":{"intValue":"-9223372036854775808"}},
+		{"key":"maximum","value":{"intValue":"9223372036854775807"}},
+		{"key":"ratio","value":{"doubleValue":107.88}},
+		{"key":"negative-zero","value":{"doubleValue":-0}},
+		{"key":"infinity","value":{"doubleValue":"Infinity"}},
+		{"key":"nan","value":{"doubleValue":"NaN"}},
+		{"key":"empty","value":{}},
+		{"key":"empty-text","value":{"stringValue":""}},
+		{"key":"literal-json","value":{"stringValue":"{\"stringValue\":\"literal\"}"}},
+		{"key":"bytes","value":{"bytesValue":"AQAC"}},
+		{"key":"empty-bytes","value":{"bytesValue":""}},
+		{"key":"array","value":{"arrayValue":{"values":[{"bytesValue":""},{},{"stringValue":""}]}}},
+		{"key":"object","value":{"kvlistValue":{"values":[{"key":"payload","value":{"bytesValue":""}}]}}},
+		{"key":"nested-duplicate","value":{"kvlistValue":{"values":[
+			{"key":"payload","value":{"stringValue":"first"}},{"key":"payload","value":{"boolValue":false}}
+		]}}},
+		{"key":"nested-infinity","value":{"arrayValue":{"values":[{"doubleValue":"Infinity"}]}}}
+	]}]}]}]}`))
+	require.NoError(t, err)
+	span := td.ResourceSpans().At(0).ScopeSpans().At(0).Spans().At(0)
+	event := span.Events().AppendEmpty()
+	event.SetName("exception")
+	event.SetTimestamp(1797337641603954497)
+	span.Attributes().CopyTo(event.Attributes())
+	span.Events().AppendEmpty().SetName("empty")
+	link := span.Links().AppendEmpty()
+	link.SetTraceID(pcommon.TraceID{1})
+	link.SetSpanID(pcommon.SpanID{2})
+	span.Attributes().CopyTo(link.Attributes())
+	span.Links().AppendEmpty()
+
+	result := typedSpanRows(td)
+	require.NoError(t, result.err)
+	require.Len(t, result.rows, 1)
+	row := result.rows[0]
+	times, names, events := convertEvents(span.Events())
+	_, _, linkStates, links := convertLinks(span.Links())
+	require.Equal(t, times, row.events.times)
+	require.Equal(t, names, row.events.names)
+	require.Equal(t, events, row.events.attributes)
+	require.Equal(t, links, row.links.attributes)
+	require.Equal(t, linkStates, row.links.traceStates)
+	for key, expected := range map[string]string{
+		"exception.message": "UNAVAILABLE",
+		"message.id":        "1",
+		"flag":              "false",
+		"ratio":             "107.88",
+		"negative-zero":     "-0",
+		"empty-bytes":       "",
+		"literal-json":      `{"stringValue":"literal"}`,
+		"array":             `[null,null,""]`,
+		"object":            `{"payload":null}`,
+		"nested-duplicate":  `{"payload":false}`,
+		"nested-infinity":   "",
+	} {
+		require.Equal(t, expected, row.events.attributes[0][key], key)
+		require.Equal(t, expected, row.links.attributes[0][key], key)
+	}
 }
 
 func TestTypedSpanResourceIdentityAndService(t *testing.T) {

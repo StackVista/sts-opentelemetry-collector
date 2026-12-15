@@ -95,8 +95,9 @@ func spanDetailAttributes(attrs pcommon.Map) (map[string]string, error) {
 			err = fmt.Errorf("duplicate attribute key %q", key)
 			return false
 		}
-		result[key], err = encodeLogAnyValue(value)
-		return err == nil
+		// Event/link maps retain the legacy API text; only typed attribute maps use AnyValue carriers.
+		result[key] = value.AsString()
+		return true
 	})
 	return result, err
 }

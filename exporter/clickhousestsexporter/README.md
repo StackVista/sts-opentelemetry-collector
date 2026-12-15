@@ -66,8 +66,8 @@ Span and status words follow the typed query contract, such as `server` and
 `error`. Parent classifications retain `SPAN_PARENT_TYPE_ROOT`,
 `SPAN_PARENT_TYPE_EXTERNAL` and `SPAN_PARENT_TYPE_INTERNAL`. Resource, span and
 scope attributes retain their original scalar types. Bytes, structured values
-and present empty values use OTLP AnyValue carriers; event and link map values
-also use those carriers.
+and present empty values use OTLP AnyValue carriers. Event and link map values
+retain the legacy collector's string rendering for the existing trace API.
 Duplicate top-level attribute keys reject the affected resource, scope or span
 permanently; valid siblings continue. Nested key-value lists retain duplicate
 entries in their original order.
