@@ -65,6 +65,7 @@ func TestLoadConfig(t *testing.T) {
 				TTL:                    72 * time.Hour,
 				LogsTableName:          "otel_logs",
 				TracesTableName:        "otel_traces",
+				TraceStorageFormat:     clickhousestsexporter.TraceStorageFormatLegacy,
 				MetricsTableName:       "otel_metrics",
 				ResourcesTableName:     "otel_resources",
 				LogsResourcesTableName: "custom_logs_resources",

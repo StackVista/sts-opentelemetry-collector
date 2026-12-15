@@ -338,6 +338,10 @@ func newLogResourceModel(resource pcommon.Resource) (*logResourceModel, error) {
 }
 
 func logResourceRef(attrs pcommon.Map, encoded typedAttributes) uuid.UUID {
+	return typedResourceRef(attrs, encoded, "otel.logs.resource.v1")
+}
+
+func typedResourceRef(attrs pcommon.Map, encoded typedAttributes, domain string) uuid.UUID {
 	var keyBuffer [16]string
 	keys := keyBuffer[:0]
 	attrs.Range(func(key string, _ pcommon.Value) bool {
@@ -346,7 +350,7 @@ func logResourceRef(attrs pcommon.Map, encoded typedAttributes) uuid.UUID {
 	})
 	slices.Sort(keys)
 	data := make([]byte, 0, 1024)
-	data = append(data, "otel.logs.resource.v1"...)
+	data = append(data, domain...)
 	for _, key := range keys {
 		value, _ := attrs.Get(key)
 		data = binary.LittleEndian.AppendUint64(data, uint64(len(key)))

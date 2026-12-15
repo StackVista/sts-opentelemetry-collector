@@ -37,6 +37,8 @@ type Config struct {
 	LogsTableName string `mapstructure:"logs_table_name"`
 	// TracesTableName is the table name for logs. default is `otel_traces`.
 	TracesTableName string `mapstructure:"traces_table_name"`
+	// TraceStorageFormat selects a single trace writer: legacy or typed_v1.
+	TraceStorageFormat string `mapstructure:"trace_storage_format"`
 	// MetricsTableName is the table name for metrics. default is `otel_metrics`.
 	MetricsTableName string `mapstructure:"metrics_table_name"`
 	// ResourcesTableName is the table name for resources. default is `otel_resources`.
@@ -60,6 +62,25 @@ type Config struct {
 
 const defaultDatabase = "default"
 
+const (
+	TraceStorageFormatLegacy  = "legacy"
+	TraceStorageFormatTypedV1 = "typed_v1"
+)
+
+func (cfg *Config) validateTraceStorageFormat() error {
+	switch cfg.TraceStorageFormat {
+	case "", TraceStorageFormatLegacy:
+		return nil
+	case TraceStorageFormatTypedV1:
+		if cfg.CreateTracesTable || cfg.CreateResourcesTable {
+			return errors.New("typed trace tables are managed by StackState; create_traces_table and create_resources_table must be false")
+		}
+		return nil
+	default:
+		return fmt.Errorf("unknown trace_storage_format %q: use legacy or typed_v1", cfg.TraceStorageFormat)
+	}
+}
+
 var (
 	ErrConfigNoEndpoint      = errors.New("endpoint must be specified")
 	ErrConfigInvalidEndpoint = errors.New("endpoint must be url format")
@@ -69,7 +90,7 @@ var (
 
 // Validate the clickhouse server configuration.
 func (cfg *Config) Validate() error {
-	var err error
+	err := cfg.validateTraceStorageFormat()
 	if cfg.Endpoint == "" {
 		err = errors.Join(err, ErrConfigNoEndpoint)
 	}

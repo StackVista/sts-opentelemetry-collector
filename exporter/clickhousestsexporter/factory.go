@@ -43,6 +43,7 @@ func CreateDefaultConfig() component.Config {
 		Database:               defaultDatabase,
 		LogsTableName:          "otel_logs_v1",
 		TracesTableName:        "otel_traces",
+		TraceStorageFormat:     TraceStorageFormatLegacy,
 		MetricsTableName:       "otel_metrics",
 		ResourcesTableName:     "otel_resources",
 		LogsResourcesTableName: "otel_logs_resources_v1",

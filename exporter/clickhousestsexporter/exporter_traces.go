@@ -21,6 +21,7 @@ import (
 )
 
 type TracesExporter struct {
+	typed            *typedTracesExporter
 	client           *sql.DB
 	insertSQL        string
 	resourceExporter *ResourcesExporter
@@ -30,6 +31,16 @@ type TracesExporter struct {
 }
 
 func NewTracesExporter(logger *zap.Logger, cfg *Config) (*TracesExporter, error) {
+	if err := cfg.validateTraceStorageFormat(); err != nil {
+		return nil, err
+	}
+	if cfg.TraceStorageFormat == TraceStorageFormatTypedV1 {
+		typed, err := newTypedTracesExporter(cfg)
+		if err != nil {
+			return nil, err
+		}
+		return &TracesExporter{typed: typed, logger: logger, cfg: cfg}, nil
+	}
 	client, err := newClickhouseClient(cfg)
 	if err != nil {
 		return nil, err
@@ -49,6 +60,9 @@ func NewTracesExporter(logger *zap.Logger, cfg *Config) (*TracesExporter, error)
 }
 
 func (e *TracesExporter) Start(ctx context.Context, host component.Host) error {
+	if e.typed != nil {
+		return nil
+	}
 	if err := e.resourceExporter.Start(ctx, host); err != nil {
 		return err
 	}
@@ -66,6 +80,9 @@ func (e *TracesExporter) Start(ctx context.Context, host component.Host) error {
 
 // shutdown will shut down the exporter.
 func (e *TracesExporter) Shutdown(ctx context.Context) error {
+	if e.typed != nil {
+		return e.typed.conn.Close()
+	}
 	err := e.resourceExporter.Shutdown(ctx)
 	if err != nil {
 		return errors.New("unable to shutdown the resource exporter")
@@ -102,6 +119,9 @@ func getSpanParentType(r ptrace.Span) string {
 }
 
 func (e *TracesExporter) PushTraceData(ctx context.Context, td ptrace.Traces) error {
+	if e.typed != nil {
+		return e.typed.push(ctx, td)
+	}
 	start := time.Now()
 	resources := []*ResourceModel{}
 

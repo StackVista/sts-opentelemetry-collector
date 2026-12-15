@@ -34,6 +34,49 @@ as [ClickHouse document says:](https://clickhouse.com/docs/en/introduction/perfo
 
 ## User Cases
 
+### Trace storage format
+
+`trace_storage_format` selects one writer. It defaults to `legacy`, preserving
+the existing `otel_traces` and `otel_resources` writes.
+
+Set `trace_storage_format: typed_v1` to write only `otel_traces_v1` and
+`otel_resources_v1`. StackState owns their schema and retention, so
+`create_traces_table` and `create_resources_table` must both be `false`.
+The legacy `traces_table_name` and `resources_table_name` options apply only
+to the legacy writer. Typed table names follow the backend schema contract.
+
+```yaml
+exporters:
+  clickhousests:
+    endpoint: tcp://suse-observability-clickhouse:9000
+    database: otel
+    trace_storage_format: typed_v1
+    create_traces_table: false
+    create_resources_table: false
+```
+
+Deploy the writer together with StackState's `experimentalOtelLogs` storage
+selection and the matching Helm configuration. Changing this format preserves
+existing tables but does not migrate historical spans or write both formats.
+The typed writer acknowledges resources before span facts and refreshes cached
+resources hourly. A resource write failure prevents fact publication. Retries
+retain the existing at-least-once delivery behavior.
+
+Span and status words follow the typed query contract, such as `server` and
+`error`. Parent classifications retain `SPAN_PARENT_TYPE_ROOT`,
+`SPAN_PARENT_TYPE_EXTERNAL` and `SPAN_PARENT_TYPE_INTERNAL`. Resource, span and
+scope attributes retain their original scalar types. Bytes, structured values
+and present empty values use OTLP AnyValue carriers; event and link map values
+also use those carriers.
+Duplicate top-level attribute keys reject the affected resource, scope or span
+permanently; valid siblings continue. Nested key-value lists retain duplicate
+entries in their original order.
+
+Integration tests execute the backend-generated schema, including materialized
+views. The schema-contract CI test checks the snapshot against its pinned
+StackState revision. This does not establish production throughput, retention
+or concurrent-ingestion qualification.
+
 1. Use [Grafana Clickhouse datasource](https://grafana.com/grafana/plugins/grafana-clickhouse-datasource/) or
    [vertamedia-clickhouse-datasource](https://grafana.com/grafana/plugins/vertamedia-clickhouse-datasource/) to make
    dashboard.
