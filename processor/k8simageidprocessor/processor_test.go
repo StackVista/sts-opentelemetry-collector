@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -298,6 +299,30 @@ func TestStartRetriesUntilTheFirstFetch(t *testing.T) {
 	cfg.WaitForMetadataTimeout = 5 * time.Second
 	p, logs := startProcessor(t, cfg)
 	assert.Equal(t, 1, logs.Len())
+	assert.Equal(t, []string{digest}, imageIDs(t, p, resource{attrPodUID: webUID, attrContainerName: appContainer}))
+}
+
+func TestStartRetriesPastAMalformedPodList(t *testing.T) {
+	good := pods(t, []string{webPod, webUID, appContainer, digest})
+	var requests atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if requests.Add(1) == 1 {
+			_, _ = w.Write([]byte(`{"items": [`))
+			return
+		}
+		_, _ = w.Write(good)
+	}))
+	t.Cleanup(srv.Close)
+	cfg, _ := createDefaultConfig().(*Config)
+	cfg.Endpoint = srv.URL
+	cfg.AuthType = kubelet.AuthTypeNone
+	cfg.RefreshInterval = 30 * time.Second
+	cfg.WaitForMetadata = true
+	p := newImageIDProcessor(cfg, kubelet.ServiceAccount{}, zap.NewNop())
+	require.Greater(t, p.maxAge, cfg.WaitForMetadataTimeout, "the cached response would outlive the wait")
+	require.NoError(t, p.start(context.Background(), componenttest.NewNopHost()))
+	t.Cleanup(func() { require.NoError(t, p.shutdown(context.Background())) })
+	assert.Equal(t, int64(2), requests.Load())
 	assert.Equal(t, []string{digest}, imageIDs(t, p, resource{attrPodUID: webUID, attrContainerName: appContainer}))
 }
 

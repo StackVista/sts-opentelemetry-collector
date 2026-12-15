@@ -45,7 +45,7 @@ func newImageIDProcessor(cfg *Config, sa kubelet.ServiceAccount, logger *zap.Log
 }
 
 func (p *imageIDProcessor) start(ctx context.Context, _ component.Host) error {
-	client, err := kubelet.AcquireShared(p.cfg.ClientConfig, p.sa, p.cfg.Timeout)
+	client, err := kubelet.AcquireShared(p.cfg.ClientConfig, p.sa, p.cfg.Timeout, p.logger)
 	if err != nil {
 		return fmt.Errorf("cannot create the kubelet client: %w", err)
 	}
@@ -116,13 +116,15 @@ func (p *imageIDProcessor) refresh(ctx context.Context) error {
 }
 
 func (p *imageIDProcessor) fetchPods(ctx context.Context) ([]kubeletPod, error) {
-	body, err := p.client.Get(ctx, kubelet.PodsPath, p.maxAge)
+	var list podList
+	err := p.client.Get(ctx, kubelet.PodsPath, p.maxAge, func(body []byte) error {
+		if err := json.Unmarshal(body, &list); err != nil {
+			return fmt.Errorf("cannot decode the kubelet pod list: %w", err)
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
-	}
-	var list podList
-	if err := json.Unmarshal(body, &list); err != nil {
-		return nil, fmt.Errorf("cannot decode the kubelet pod list: %w", err)
 	}
 	return list.Items, nil
 }

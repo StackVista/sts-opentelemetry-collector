@@ -25,8 +25,10 @@ equivalent: kubeletstats reports usage, not the pod spec and state.
 It needs the kubelet's `nodes/proxy` permission, or `nodes/pods` with fine-grained kubelet authorization.
 
 It shares its `/pods` reads with `k8simageid` when both have the same
-connection settings and `timeout`: a response read less than half the
-`collection_interval` ago, or a read in flight, is reused.
+`endpoint`, `auth_type`, `ca_file` and `insecure_skip_verify`: a response read
+less than half the `collection_interval` ago, or a read in flight, is reused. A shared
+read is bounded by the larger `timeout`. Each logs at start whether it created
+or joined the shared client.
 
 ## Series
 

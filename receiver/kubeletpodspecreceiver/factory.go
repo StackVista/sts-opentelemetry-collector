@@ -46,7 +46,7 @@ func createMetricsReceiver(
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-	s := newPodScraper(cfg, kubelet.DefaultServiceAccount())
+	s := newPodScraper(cfg, kubelet.DefaultServiceAccount(), set.Logger)
 	scrp, err := scraper.NewMetrics(s.scrape, scraper.WithStart(s.start), scraper.WithShutdown(s.shutdown))
 	if err != nil {
 		return nil, err

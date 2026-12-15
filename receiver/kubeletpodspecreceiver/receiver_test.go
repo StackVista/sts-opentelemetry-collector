@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/receiver/receivertest"
+	"go.uber.org/zap"
 
 	"github.com/stackvista/sts-opentelemetry-collector/common/kubelet"
 	"github.com/stackvista/sts-opentelemetry-collector/common/kubelet/kubelettest"
@@ -36,7 +37,7 @@ func TestReceiverScrapesTheKubelet(t *testing.T) {
 	cfg, _ := factory.CreateDefaultConfig().(*Config)
 	cfg.Endpoint = srv.URL
 	cfg.CollectionInterval = 10 * time.Millisecond
-	s := newPodScraper(cfg, kubelettest.ServiceAccount(t, srv.Server))
+	s := newPodScraper(cfg, kubelettest.ServiceAccount(t, srv.Server), zap.NewNop())
 	s.now = func() time.Time { return goldenNow }
 	require.NoError(t, s.start(context.Background(), componenttest.NewNopHost()))
 	t.Cleanup(func() { require.NoError(t, s.shutdown(context.Background())) })
@@ -71,13 +72,17 @@ func TestScrapeRejectsInvalidJSON(t *testing.T) {
 	srv := kubelettest.NewServer(t, kubelet.PodsPath, `{"items": [`, kubelettest.Token)
 	cfg, _ := createDefaultConfig().(*Config)
 	cfg.Endpoint = srv.URL
-	s := newPodScraper(cfg, kubelettest.ServiceAccount(t, srv.Server))
+	s := newPodScraper(cfg, kubelettest.ServiceAccount(t, srv.Server), zap.NewNop())
 	_, err := s.scrape(context.Background())
 	require.ErrorContains(t, err, "not started")
 	require.NoError(t, s.start(context.Background(), componenttest.NewNopHost()))
 	t.Cleanup(func() { require.NoError(t, s.shutdown(context.Background())) })
 	_, err = s.scrape(context.Background())
 	require.ErrorContains(t, err, "decode")
+
+	srv.SetBody(`{"items":[]}`)
+	_, err = s.scrape(context.Background())
+	require.NoError(t, err, "a response that failed to decode is not reused")
 }
 
 func TestReceiverSharesPodsWithOtherComponents(t *testing.T) {
@@ -88,17 +93,16 @@ func TestReceiverSharesPodsWithOtherComponents(t *testing.T) {
 
 	cfg, _ := createDefaultConfig().(*Config)
 	cfg.Endpoint = srv.URL
-	s := newPodScraper(cfg, sa)
+	s := newPodScraper(cfg, sa, zap.NewNop())
 	require.NoError(t, s.start(context.Background(), componenttest.NewNopHost()))
 	t.Cleanup(func() { require.NoError(t, s.shutdown(context.Background())) })
 	_, err = s.scrape(context.Background())
 	require.NoError(t, err)
 
-	other, err := kubelet.AcquireShared(cfg.ClientConfig, sa, cfg.Timeout)
+	other, err := kubelet.AcquireShared(cfg.ClientConfig, sa, cfg.Timeout, zap.NewNop())
 	require.NoError(t, err)
 	t.Cleanup(other.Release)
-	_, err = other.Get(context.Background(), kubelet.PodsPath, time.Minute)
-	require.NoError(t, err)
+	require.NoError(t, other.Get(context.Background(), kubelet.PodsPath, time.Minute, func([]byte) error { return nil }))
 	_, err = s.scrape(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), srv.Requests())

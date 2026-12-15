@@ -35,8 +35,10 @@ fine-grained kubelet authorization. A failed read is logged as a warning and
 keeps the Pods from the last successful read.
 
 It shares its `/pods` reads with `kubeletpodspec` when both have the same
-connection settings and `timeout`: a response read less than half the
-`refresh_interval` ago, or a read in flight, is reused.
+`endpoint`, `auth_type`, `ca_file` and `insecure_skip_verify`: a response read
+less than half the `refresh_interval` ago, or a read in flight, is reused. A shared
+read is bounded by the larger `timeout`. Each logs at start whether it created
+or joined the shared client.
 
 ## Matching
 
