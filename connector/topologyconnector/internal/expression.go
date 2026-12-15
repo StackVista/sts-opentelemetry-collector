@@ -186,7 +186,8 @@ func NewCELEvaluator(ctx context.Context, cacheSettings metrics.MeteredCacheSett
 		// With OptionalTypes, the index operator properly handles dyn types, enabling string conversion and concatenation.
 		// Note: Dot notation (span.attributes.key) works without OptionalTypes, but bracket notation requires it.
 		cel.OptionalTypes(),
-		ext.Strings(), // enables string manipulation functions (matches, startsWith, endsWith, etc.)
+		ext.Strings(),              // enables string manipulation functions (matches, startsWith, endsWith, etc.)
+		ext.TwoVarComprehensions(), // enables transformMapEntry, so a mapping can rename the keys of a map
 	}, celCustomFunctions()...)
 	env, err := cel.NewEnv(envOpts...)
 	if err != nil {

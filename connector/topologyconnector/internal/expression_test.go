@@ -819,3 +819,70 @@ func TestEvalMapExpression_PickOmit(t *testing.T) {
 		})
 	}
 }
+
+func TestEvalMapExpression_TwoVarComprehensions(t *testing.T) {
+	eval, err := NewCELEvaluator(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
+	require.NoError(t, err)
+
+	logCtx := makeLogContext()
+	ctx := logCtx.CloneWithVariables(map[string]any{
+		"selector": map[string]any{
+			"app":                                "cart",
+			"app.kubernetes.io/part-of":          "shop",
+			"statefulset.kubernetes.io/pod-name": "db-0",
+		},
+		"colliding": map[string]any{"app.name": "a", "app-name": "b"},
+	})
+	rename := "transformMapEntry(k, v, {k.replace('.', '_').replace('/', '_').replace('-', '_'): v})"
+
+	tests := []struct {
+		name        string
+		expr        string
+		want        map[string]any
+		expectError string
+	}{
+		{
+			name: "transformMapEntry renames keys",
+			expr: "vars.selector." + rename,
+			want: map[string]any{
+				"app":                                "cart",
+				"app_kubernetes_io_part_of":          "shop",
+				"statefulset_kubernetes_io_pod_name": "db-0",
+			},
+		},
+		{
+			name: "transformMapEntry with a filter",
+			expr: "vars.selector.transformMapEntry(k, v, k.contains('/'), {k.substring(k.indexOf('/') + 1): v})",
+			want: map[string]any{"part-of": "shop", "pod-name": "db-0"},
+		},
+		{
+			name: "transformMap keeps keys and transforms values",
+			expr: "vars.selector.transformMap(k, v, v.upperAscii())",
+			want: map[string]any{
+				"app":                                "CART",
+				"app.kubernetes.io/part-of":          "SHOP",
+				"statefulset.kubernetes.io/pod-name": "DB-0",
+			},
+		},
+		{
+			name:        "transformMapEntry fails on duplicate keys",
+			expr:        "vars.colliding." + rename,
+			expectError: "key app_name already exists",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := eval.EvalMapExpression(settingsproto.OtelAnyExpression{Expression: tt.expr}, ctx)
+
+			if tt.expectError != "" {
+				require.Error(t, err)
+				require.Contains(t, err.Error(), tt.expectError)
+				return
+			}
+
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}
