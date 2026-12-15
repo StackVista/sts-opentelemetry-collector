@@ -9,6 +9,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -33,12 +34,13 @@ type Server struct {
 	body     string
 	token    string
 	requests atomic.Int64
+	closed   atomic.Int64
 }
 
 func NewServer(t *testing.T, path, body, token string) *Server {
 	t.Helper()
 	s := &Server{body: body, token: token}
-	s.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s.Server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.requests.Add(1)
 		s.mu.Lock()
 		body, token := s.body, s.token
@@ -52,6 +54,12 @@ func NewServer(t *testing.T, path, body, token string) *Server {
 			_, _ = w.Write([]byte(body))
 		}
 	}))
+	s.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateClosed {
+			s.closed.Add(1)
+		}
+	}
+	s.StartTLS()
 	t.Cleanup(s.Close)
 	return s
 }
@@ -69,6 +77,9 @@ func (s *Server) SetToken(token string) {
 }
 
 func (s *Server) Requests() int64 { return s.requests.Load() }
+
+// ClosedConnections counts the connections closed, by either side.
+func (s *Server) ClosedConnections() int64 { return s.closed.Load() }
 
 // ServiceAccount writes Token and the server's CA as the kubelet mounts them.
 func ServiceAccount(t *testing.T, srv *httptest.Server) kubelet.ServiceAccount {

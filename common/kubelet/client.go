@@ -141,7 +141,9 @@ func (c *Client) Get(ctx context.Context, path string) ([]byte, error) {
 	return body, nil
 }
 
-func (c *Client) closeIdleConnections() { c.http.CloseIdleConnections() }
+// CloseIdleConnections closes the kept-alive kubelet connections; the client
+// stays usable.
+func (c *Client) CloseIdleConnections() { c.http.CloseIdleConnections() }
 
 // permission is the kubelet authorizer's mapping of a path to a nodes subresource.
 func permission(path string) string {
@@ -169,6 +171,13 @@ func (b *bearerFile) RoundTrip(req *http.Request) (*http.Response, error) {
 	req = req.Clone(req.Context())
 	req.Header.Set("Authorization", "Bearer "+token)
 	return b.next.RoundTrip(req)
+}
+
+// CloseIdleConnections is what http.Client.CloseIdleConnections looks for.
+func (b *bearerFile) CloseIdleConnections() {
+	if c, ok := b.next.(interface{ CloseIdleConnections() }); ok {
+		c.CloseIdleConnections()
+	}
 }
 
 func readToken(path string) (string, error) {

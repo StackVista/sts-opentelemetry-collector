@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -79,6 +80,17 @@ func TestClientWithoutAuth(t *testing.T) {
 	_, err = client.Get(context.Background(), kubelet.PodsPath)
 	require.ErrorContains(t, err, "401 Unauthorized")
 	require.ErrorContains(t, err, "the service account needs nodes/proxy, or nodes/pods with fine-grained kubelet authorization")
+}
+
+func TestClientCloseIdleConnectionsWithServiceAccount(t *testing.T) {
+	srv := kubelettest.NewServer(t, kubelet.PodsPath, `{}`, kubelettest.Token)
+	client, err := kubelet.NewClient(clientConfig(srv.URL), kubelettest.ServiceAccount(t, srv.Server))
+	require.NoError(t, err)
+	_, err = client.Get(context.Background(), kubelet.PodsPath)
+	require.NoError(t, err)
+	assert.Zero(t, srv.ClosedConnections(), "the connection is kept alive")
+	client.CloseIdleConnections()
+	require.Eventually(t, func() bool { return srv.ClosedConnections() == 1 }, testTimeout, time.Millisecond)
 }
 
 func TestClientPermissionHint(t *testing.T) {
