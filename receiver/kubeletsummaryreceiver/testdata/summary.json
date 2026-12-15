@@ -1,0 +1,48 @@
+{
+  "node": {
+    "nodeName": "node-1",
+    "systemContainers": [
+      {
+        "name": "kubelet",
+        "startTime": "2026-12-01T08:00:00Z",
+        "cpu": {"time": "2026-12-08T12:00:00Z", "usageNanoCores": 21342567, "usageCoreNanoSeconds": 8123456789012},
+        "memory": {"time": "2026-12-08T12:00:00Z", "usageBytes": 98762752, "workingSetBytes": 61407232, "rssBytes": 52412416}
+      },
+      {
+        "name": "runtime",
+        "startTime": "2026-12-01T08:00:00Z",
+        "cpu": {"time": "2026-12-08T12:00:00Z", "usageNanoCores": 9876543, "usageCoreNanoSeconds": 3456789012345},
+        "memory": {"time": "2026-12-08T12:00:00Z", "usageBytes": 312475648, "workingSetBytes": 203423744, "rssBytes": 71241728}
+      }
+    ],
+    "startTime": "2026-12-01T07:59:30Z",
+    "cpu": {"time": "2026-12-08T12:00:00Z", "usageNanoCores": 412345678, "usageCoreNanoSeconds": 123456789012345},
+    "memory": {"time": "2026-12-08T12:00:00Z", "availableBytes": 5368709120, "usageBytes": 3221225472, "workingSetBytes": 2684354560, "rssBytes": 1610612736},
+    "network": {"time": "2026-12-08T12:00:00Z", "name": "eth0", "rxBytes": 123456789, "rxErrors": 0, "txBytes": 98765432, "txErrors": 0},
+    "fs": {"time": "2026-12-08T12:00:00Z", "availableBytes": 37580963840, "capacityBytes": 52521566208, "usedBytes": 14940602368, "inodesFree": 3021475, "inodes": 3276800, "inodesUsed": 255325},
+    "runtime": {
+      "imageFs": {"time": "2026-12-08T12:00:00Z", "availableBytes": 37580963840, "capacityBytes": 52521566208, "usedBytes": 9871360000, "inodesFree": 3021475, "inodes": 3276800, "inodesUsed": 18342},
+      "containerFs": {"time": "2026-12-08T12:00:00Z", "availableBytes": 37580963840, "capacityBytes": 52521566208, "usedBytes": 9871360000, "inodesFree": 3021475, "inodes": 3276800, "inodesUsed": 18342}
+    },
+    "rlimit": {"time": "2026-12-08T12:00:00Z", "maxpid": 4194304, "curproc": 412}
+  },
+  "pods": [
+    {
+      "podRef": {"name": "web-7d4b9c8f6d-x2k4p", "namespace": "shop", "uid": "8b7f2a52-1f0e-4f4d-9a3e-5c1d2e3f4a5b"},
+      "startTime": "2026-12-08T09:00:00Z",
+      "containers": [
+        {
+          "name": "web",
+          "startTime": "2026-12-08T09:00:05Z",
+          "cpu": {"time": "2026-12-08T12:00:00Z", "usageNanoCores": 1234567, "usageCoreNanoSeconds": 12345678901},
+          "memory": {"time": "2026-12-08T12:00:00Z", "usageBytes": 41943040, "workingSetBytes": 33554432, "rssBytes": 25165824},
+          "rootfs": {"time": "2026-12-08T12:00:00Z", "availableBytes": 37580963840, "capacityBytes": 52521566208, "usedBytes": 49152, "inodesFree": 3021475, "inodes": 3276800, "inodesUsed": 12},
+          "logs": {"time": "2026-12-08T12:00:00Z", "availableBytes": 37580963840, "capacityBytes": 52521566208, "usedBytes": 20480, "inodesFree": 3021475, "inodes": 3276800, "inodesUsed": 3}
+        }
+      ],
+      "cpu": {"time": "2026-12-08T12:00:00Z", "usageNanoCores": 1300000, "usageCoreNanoSeconds": 12500000000},
+      "memory": {"time": "2026-12-08T12:00:00Z", "usageBytes": 42991616, "workingSetBytes": 34603008},
+      "ephemeral-storage": {"time": "2026-12-08T12:00:00Z", "availableBytes": 37580963840, "capacityBytes": 52521566208, "usedBytes": 73728, "inodesFree": 3021475, "inodes": 3276800, "inodesUsed": 16}
+    }
+  ]
+}

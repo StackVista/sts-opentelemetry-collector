@@ -19,6 +19,7 @@ use (
 	./receiver/filenrreceiver
 	./receiver/k8sresourcereceiver
 	./receiver/kubeletpodspecreceiver
+	./receiver/kubeletsummaryreceiver
 	./receiver/stsksmreceiver
 	./test/e2e
 	./test/logsagent

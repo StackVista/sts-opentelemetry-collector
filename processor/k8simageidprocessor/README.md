@@ -25,14 +25,20 @@ Pods through the API server. The kubelet settings match `kubeletpodspec`'s.
 | `ca_file` | the service account CA with `serviceAccount` | CA for the kubelet certificate, next to the system roots |
 | `insecure_skip_verify` | `false` | Skip kubelet certificate verification |
 | `timeout` | `10s` | Timeout of one `/pods` request |
-| `refresh_interval` | `15s` | How often `/pods` is read |
+| `refresh_interval` | `5s` | How often `/pods` is read; Agent V2's workloadmeta also reads it every 5s |
 | `wait_for_metadata` | `false` | Fail to start unless a `/pods` read succeeds within `wait_for_metadata_timeout` |
 | `wait_for_metadata_timeout` | `10s` | |
-| `pod_delete_grace_period` | `120s` | How long the image IDs of a Pod that left `/pods` stay available |
+| `pod_delete_grace_period` | `120s` | How long the image IDs of a Pod that left `/pods` stay available by `k8s.pod.uid` |
 
 It needs the kubelet's `nodes/proxy` permission, or `nodes/pods` with
 fine-grained kubelet authorization. A failed read is logged as a warning and
 keeps the Pods from the last successful read.
+
+It shares its `/pods` reads with `kubeletpodspec` when both have the same
+`endpoint`, `auth_type`, `ca_file` and `insecure_skip_verify`: a response read
+less than half the `refresh_interval` ago, or a read in flight, is reused. A shared
+read is bounded by the larger `timeout`. Each logs at start whether it created
+or joined the shared client.
 
 ## Matching
 
@@ -40,6 +46,10 @@ A resource gets `container.image.id` when it has `k8s.container.name` and no
 `container.image.id` yet. Its Pod is found by `k8s.pod.uid` or, without one,
 by `k8s.namespace.name` and `k8s.pod.name`. Init, regular and ephemeral
 container statuses are used; a status without an `imageID` sets nothing.
+
+A Pod that left `/pods` is matched only by `k8s.pod.uid`: its name may
+already belong to a replacement, such as a StatefulSet Pod recreated under the
+same name. Set `k8s.pod.uid` where the source has it.
 
 Place it before k8sattributes: k8sattributes copies a single-container Pod's
 container name onto its Pod-level resources.

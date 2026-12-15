@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,6 +17,8 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
+
+	"github.com/stackvista/sts-opentelemetry-collector/common/kubelet"
 )
 
 const (
@@ -107,7 +110,7 @@ func pods(t *testing.T, specs ...[]string) []byte {
 func testConfig(k *fakeKubelet) *Config {
 	cfg, _ := createDefaultConfig().(*Config)
 	cfg.Endpoint = k.URL
-	cfg.AuthType = authTypeNone
+	cfg.AuthType = kubelet.AuthTypeNone
 	cfg.RefreshInterval = time.Hour
 	cfg.WaitForMetadata = true
 	return cfg
@@ -116,7 +119,9 @@ func testConfig(k *fakeKubelet) *Config {
 func startProcessor(t *testing.T, cfg *Config) (*imageIDProcessor, *observer.ObservedLogs) {
 	t.Helper()
 	core, logs := observer.New(zap.WarnLevel)
-	p := newImageIDProcessor(cfg, serviceAccountFiles{token: missingFile, ca: missingFile}, zap.New(core))
+	p := newImageIDProcessor(cfg, kubelet.ServiceAccount{}, zap.New(core))
+	// The tests read every refresh; the shared response cache has its own tests.
+	p.maxAge = 0
 	require.NoError(t, p.start(context.Background(), componenttest.NewNopHost()))
 	t.Cleanup(func() { require.NoError(t, p.shutdown(context.Background())) })
 	return p, logs
@@ -215,7 +220,8 @@ func TestImageIDFollowsPodChanges(t *testing.T) {
 
 	k.serve(pods(t))
 	refresh(t, p)
-	assert.Equal(t, []string{digest}, imageIDs(t, p, byName), "kept during the delete grace period")
+	assert.Equal(t, []string{digest}, imageIDs(t, p, byUID), "kept by uid during the delete grace period")
+	assert.Equal(t, []string{noImageID}, imageIDs(t, p, byName), "not matched by name once deleted")
 
 	k.serve(pods(t, []string{webPod, "uid-web-2", appContainer, newDigest}))
 	refresh(t, p)
@@ -224,6 +230,23 @@ func TestImageIDFollowsPodChanges(t *testing.T) {
 
 	require.Eventually(t, func() bool { return imageIDs(t, p, byUID)[0] == noImageID }, 5*time.Second, 10*time.Millisecond)
 	assert.Equal(t, []string{newDigest}, imageIDs(t, p, byName), "the replacement keeps its name")
+}
+
+// A Pod recreated under the same name, as in a StatefulSet rolling update:
+// between a refresh that sees the old Pod leave and one that sees its
+// replacement, a name lookup finds nothing rather than the old image ID.
+func TestRecreatedPodGetsNoImageIDFromItsPredecessor(t *testing.T) {
+	k := newFakeKubelet(t, pods(t, []string{webPod, webUID, appContainer, digest}))
+	p, _ := startProcessor(t, testConfig(k))
+	byName := resource{attrNamespace: testNamespace, attrPodName: webPod, attrContainerName: appContainer}
+
+	k.serve(pods(t))
+	refresh(t, p)
+	assert.Equal(t, []string{noImageID}, imageIDs(t, p, byName), "old Pod left")
+
+	k.serve(pods(t, []string{webPod, "uid-web-2", appContainer, newDigest}))
+	refresh(t, p)
+	assert.Equal(t, []string{newDigest}, imageIDs(t, p, byName), "replacement seen")
 }
 
 func TestPodReturningDuringGracePeriodIsKept(t *testing.T) {
@@ -279,7 +302,7 @@ func TestStartTimesOutWaitingForMetadata(t *testing.T) {
 	cfg := testConfig(k)
 	cfg.WaitForMetadataTimeout = 100 * time.Millisecond
 	core, logs := observer.New(zap.WarnLevel)
-	p := newImageIDProcessor(cfg, serviceAccountFiles{}, zap.New(core))
+	p := newImageIDProcessor(cfg, kubelet.ServiceAccount{}, zap.New(core))
 	t.Cleanup(func() { require.NoError(t, p.shutdown(context.Background())) })
 	err := p.start(context.Background(), componenttest.NewNopHost())
 	require.ErrorContains(t, err, "timed out")
@@ -294,6 +317,30 @@ func TestStartRetriesUntilTheFirstFetch(t *testing.T) {
 	cfg.WaitForMetadataTimeout = 5 * time.Second
 	p, logs := startProcessor(t, cfg)
 	assert.Equal(t, 1, logs.Len())
+	assert.Equal(t, []string{digest}, imageIDs(t, p, resource{attrPodUID: webUID, attrContainerName: appContainer}))
+}
+
+func TestStartRetriesPastAMalformedPodList(t *testing.T) {
+	good := pods(t, []string{webPod, webUID, appContainer, digest})
+	var requests atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if requests.Add(1) == 1 {
+			_, _ = w.Write([]byte(`{"items": [`))
+			return
+		}
+		_, _ = w.Write(good)
+	}))
+	t.Cleanup(srv.Close)
+	cfg, _ := createDefaultConfig().(*Config)
+	cfg.Endpoint = srv.URL
+	cfg.AuthType = kubelet.AuthTypeNone
+	cfg.RefreshInterval = 30 * time.Second
+	cfg.WaitForMetadata = true
+	p := newImageIDProcessor(cfg, kubelet.ServiceAccount{}, zap.NewNop())
+	require.Greater(t, p.maxAge, cfg.WaitForMetadataTimeout, "the cached response would outlive the wait")
+	require.NoError(t, p.start(context.Background(), componenttest.NewNopHost()))
+	t.Cleanup(func() { require.NoError(t, p.shutdown(context.Background())) })
+	assert.Equal(t, int64(2), requests.Load())
 	assert.Equal(t, []string{digest}, imageIDs(t, p, resource{attrPodUID: webUID, attrContainerName: appContainer}))
 }
 
