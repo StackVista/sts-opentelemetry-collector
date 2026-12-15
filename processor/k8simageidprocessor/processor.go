@@ -275,11 +275,14 @@ func (s *podStore) close() {
 func (s *podStore) imageID(uid, namespace, name, container string) string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	byName := false
 	if uid == "" && namespace != "" && name != "" {
-		uid = s.byName[podKey(namespace, name)]
+		uid, byName = s.byName[podKey(namespace, name)], true
 	}
 	entry, ok := s.byUID[uid]
-	if !ok {
+	// A deleted Pod's name may already belong to its replacement, such as a
+	// StatefulSet Pod recreated under the same name.
+	if !ok || (byName && entry.deleted) {
 		return ""
 	}
 	return entry.images[container]

@@ -21,7 +21,7 @@ func TestDefaultConfig(t *testing.T) {
 	assert.Equal(t, &Config{
 		ClientConfig:           kubelet.NewDefaultClientConfig(),
 		Timeout:                10 * time.Second,
-		RefreshInterval:        15 * time.Second,
+		RefreshInterval:        5 * time.Second,
 		WaitForMetadataTimeout: 10 * time.Second,
 		PodDeleteGracePeriod:   120 * time.Second,
 	}, cfg)

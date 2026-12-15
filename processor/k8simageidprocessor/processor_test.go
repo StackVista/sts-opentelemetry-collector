@@ -220,7 +220,8 @@ func TestImageIDFollowsPodChanges(t *testing.T) {
 
 	k.serve(pods(t))
 	refresh(t, p)
-	assert.Equal(t, []string{digest}, imageIDs(t, p, byName), "kept during the delete grace period")
+	assert.Equal(t, []string{digest}, imageIDs(t, p, byUID), "kept by uid during the delete grace period")
+	assert.Equal(t, []string{noImageID}, imageIDs(t, p, byName), "not matched by name once deleted")
 
 	k.serve(pods(t, []string{webPod, "uid-web-2", appContainer, newDigest}))
 	refresh(t, p)
@@ -229,6 +230,23 @@ func TestImageIDFollowsPodChanges(t *testing.T) {
 
 	require.Eventually(t, func() bool { return imageIDs(t, p, byUID)[0] == noImageID }, 5*time.Second, 10*time.Millisecond)
 	assert.Equal(t, []string{newDigest}, imageIDs(t, p, byName), "the replacement keeps its name")
+}
+
+// A Pod recreated under the same name, as in a StatefulSet rolling update:
+// between a refresh that sees the old Pod leave and one that sees its
+// replacement, a name lookup finds nothing rather than the old image ID.
+func TestRecreatedPodGetsNoImageIDFromItsPredecessor(t *testing.T) {
+	k := newFakeKubelet(t, pods(t, []string{webPod, webUID, appContainer, digest}))
+	p, _ := startProcessor(t, testConfig(k))
+	byName := resource{attrNamespace: testNamespace, attrPodName: webPod, attrContainerName: appContainer}
+
+	k.serve(pods(t))
+	refresh(t, p)
+	assert.Equal(t, []string{noImageID}, imageIDs(t, p, byName), "old Pod left")
+
+	k.serve(pods(t, []string{webPod, "uid-web-2", appContainer, newDigest}))
+	refresh(t, p)
+	assert.Equal(t, []string{newDigest}, imageIDs(t, p, byName), "replacement seen")
 }
 
 func TestPodReturningDuringGracePeriodIsKept(t *testing.T) {
