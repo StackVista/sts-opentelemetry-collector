@@ -41,7 +41,7 @@ type archiveRow struct {
 	ObservedUnixNano               uint64              `parquet:"observed_unix_nano"`
 	EventName                      string              `parquet:"EventName"`
 	AuthScope                      []string            `parquet:"AuthScope,list"`
-	ResourceRef                    [16]byte            `parquet:"ResourceRef,uuid"`
+	ResourceRef                    [16]byte            `parquet:"ResourceRef"`
 	TraceID                        [16]byte            `parquet:"TraceId"`
 	SpanID                         [8]byte             `parquet:"SpanId"`
 	TraceFlags                     uint32              `parquet:"TraceFlags"`
