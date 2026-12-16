@@ -2,6 +2,7 @@ package k8simageidprocessor
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -10,6 +11,8 @@ import (
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.uber.org/zap"
+
+	"github.com/stackvista/sts-opentelemetry-collector/common/kubelet"
 )
 
 const (
@@ -25,26 +28,32 @@ const (
 
 type imageIDProcessor struct {
 	cfg    *Config
-	sa     serviceAccountFiles
+	sa     kubelet.ServiceAccount
 	logger *zap.Logger
-	client *kubeletClient
+	// maxAge is how old a /pods response read for another component may be.
+	maxAge time.Duration
+	client *kubelet.SharedClient
 	pods   *podStore
 	cancel context.CancelFunc
 	done   chan struct{}
 }
 
-func newImageIDProcessor(cfg *Config, sa serviceAccountFiles, logger *zap.Logger) *imageIDProcessor {
-	return &imageIDProcessor{cfg: cfg, sa: sa, logger: logger, pods: newPodStore(cfg.PodDeleteGracePeriod)}
+func newImageIDProcessor(cfg *Config, sa kubelet.ServiceAccount, logger *zap.Logger) *imageIDProcessor {
+	return &imageIDProcessor{
+		cfg: cfg, sa: sa, logger: logger, maxAge: cfg.RefreshInterval / 2, pods: newPodStore(cfg.PodDeleteGracePeriod),
+	}
 }
 
 func (p *imageIDProcessor) start(ctx context.Context, _ component.Host) error {
-	client, err := newKubeletClient(p.cfg, p.sa)
+	client, err := kubelet.AcquireShared(p.cfg.ClientConfig, p.sa, p.cfg.Timeout, p.logger)
 	if err != nil {
 		return fmt.Errorf("cannot create the kubelet client: %w", err)
 	}
 	p.client = client
 	if p.cfg.WaitForMetadata {
 		if err := p.waitForPods(ctx); err != nil {
+			p.client.Release()
+			p.client = nil
 			return err
 		}
 	}
@@ -95,7 +104,7 @@ func (p *imageIDProcessor) run(ctx context.Context, refreshNow bool) {
 func (p *imageIDProcessor) refresh(ctx context.Context) error {
 	reqCtx, cancel := context.WithTimeout(ctx, p.cfg.Timeout)
 	defer cancel()
-	pods, err := p.client.pods(reqCtx)
+	pods, err := p.fetchPods(reqCtx)
 	if err != nil {
 		if ctx.Err() == nil {
 			p.logger.Warn("Cannot read the kubelet Pod list; new containers get no container.image.id", zap.Error(err))
@@ -106,12 +115,28 @@ func (p *imageIDProcessor) refresh(ctx context.Context) error {
 	return nil
 }
 
+func (p *imageIDProcessor) fetchPods(ctx context.Context) ([]kubeletPod, error) {
+	var list podList
+	err := p.client.Get(ctx, kubelet.PodsPath, p.maxAge, func(body []byte) error {
+		if err := json.Unmarshal(body, &list); err != nil {
+			return fmt.Errorf("cannot decode the kubelet pod list: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return list.Items, nil
+}
+
 func (p *imageIDProcessor) shutdown(context.Context) error {
 	if p.cancel != nil {
 		p.cancel()
 		<-p.done
 		p.cancel = nil
 	}
+	p.client.Release()
+	p.client = nil
 	p.pods.close()
 	return nil
 }
@@ -250,11 +275,14 @@ func (s *podStore) close() {
 func (s *podStore) imageID(uid, namespace, name, container string) string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	byName := false
 	if uid == "" && namespace != "" && name != "" {
-		uid = s.byName[podKey(namespace, name)]
+		uid, byName = s.byName[podKey(namespace, name)], true
 	}
 	entry, ok := s.byUID[uid]
-	if !ok {
+	// A deleted Pod's name may already belong to its replacement, such as a
+	// StatefulSet Pod recreated under the same name.
+	if !ok || (byName && entry.deleted) {
 		return ""
 	}
 	return entry.images[container]

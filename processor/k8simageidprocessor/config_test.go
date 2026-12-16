@@ -11,15 +11,17 @@ import (
 	"go.opentelemetry.io/collector/confmap"
 	"go.opentelemetry.io/collector/consumer/consumertest"
 	"go.opentelemetry.io/collector/processor/processortest"
+
+	"github.com/stackvista/sts-opentelemetry-collector/common/kubelet"
 )
 
 func TestDefaultConfig(t *testing.T) {
 	cfg, ok := createDefaultConfig().(*Config)
 	require.True(t, ok)
 	assert.Equal(t, &Config{
-		AuthType:               authTypeServiceAccount,
+		ClientConfig:           kubelet.NewDefaultClientConfig(),
 		Timeout:                10 * time.Second,
-		RefreshInterval:        15 * time.Second,
+		RefreshInterval:        5 * time.Second,
 		WaitForMetadataTimeout: 10 * time.Second,
 		PodDeleteGracePeriod:   120 * time.Second,
 	}, cfg)
@@ -60,10 +62,12 @@ func TestConfigUnmarshal(t *testing.T) {
 	}).Unmarshal(cfg))
 	require.NoError(t, cfg.Validate())
 	assert.Equal(t, &Config{
-		Endpoint:               "https://10.0.0.11:10250",
-		AuthType:               authTypeNone,
-		CAFile:                 "/etc/kubelet/ca.crt",
-		InsecureSkipVerify:     true,
+		ClientConfig: kubelet.ClientConfig{
+			Endpoint:           "https://10.0.0.11:10250",
+			AuthType:           kubelet.AuthTypeNone,
+			CAFile:             "/etc/kubelet/ca.crt",
+			InsecureSkipVerify: true,
+		},
 		Timeout:                5 * time.Second,
 		RefreshInterval:        30 * time.Second,
 		WaitForMetadata:        true,

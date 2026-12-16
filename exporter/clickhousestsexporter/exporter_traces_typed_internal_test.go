@@ -11,6 +11,7 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/google/uuid"
 	lru "github.com/hashicorp/golang-lru/v2"
+	"github.com/stackvista/sts-opentelemetry-collector/exporter/clickhousestsexporter/logfields"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -83,17 +84,17 @@ func TestTypedSpanRowsPreserveEnvelopeAndTypes(t *testing.T) {
 	require.Equal(t, "cart", row.resource.serviceName)
 	require.Equal(t, "instrumentation", row.scope.Name())
 	require.Equal(t, "1.2.3", row.scope.Version())
-	require.Equal(t, map[string]bool{"scope-flag": false}, row.scopeAttributes.bools)
-	require.Equal(t, map[string]string{"text": ""}, row.attributes.strings)
-	require.Equal(t, map[string]int64{"minimum": math.MinInt64}, row.attributes.ints)
-	require.True(t, math.Signbit(row.attributes.doubles["ratio"]))
-	require.True(t, math.IsNaN(row.attributes.doubles["nan"]))
-	require.True(t, math.IsInf(row.attributes.doubles["infinity"], 1))
-	require.Equal(t, map[string]bool{"flag": false}, row.attributes.bools)
-	require.Equal(t, "{}", row.attributes.other["empty"])
-	require.JSONEq(t, `{"bytesValue":"AP+A"}`, row.attributes.other["bytes"])
-	require.JSONEq(t, `{"arrayValue":{"values":[{"intValue":"9223372036854775807"}]}}`, row.attributes.other["array"])
-	require.JSONEq(t, `{"kvlistValue":{"values":[{"key":"nested","value":{"stringValue":"value"}}]}}`, row.attributes.other["object"])
+	require.Equal(t, map[string]bool{"scope-flag": false}, row.scopeAttributes.Bools)
+	require.Equal(t, map[string]string{"text": ""}, row.attributes.Strings)
+	require.Equal(t, map[string]int64{"minimum": math.MinInt64}, row.attributes.Ints)
+	require.True(t, math.Signbit(row.attributes.Doubles["ratio"]))
+	require.True(t, math.IsNaN(row.attributes.Doubles["nan"]))
+	require.True(t, math.IsInf(row.attributes.Doubles["infinity"], 1))
+	require.Equal(t, map[string]bool{"flag": false}, row.attributes.Bools)
+	require.Equal(t, "{}", row.attributes.Other["empty"])
+	require.JSONEq(t, `{"bytesValue":"AP+A"}`, row.attributes.Other["bytes"])
+	require.JSONEq(t, `{"arrayValue":{"values":[{"intValue":"9223372036854775807"}]}}`, row.attributes.Other["array"])
+	require.JSONEq(t, `{"kvlistValue":{"values":[{"key":"nested","value":{"stringValue":"value"}}]}}`, row.attributes.Other["object"])
 	require.Equal(t, []string{"exception"}, row.events.names)
 	require.Equal(t, time.Unix(0, 1793707200123456790).UTC(), row.events.times[0])
 	require.Equal(t, "9223372036854775807", row.events.attributes[0]["event-int"])
@@ -181,6 +182,7 @@ func TestTypedSpanResourceIdentityAndService(t *testing.T) {
 	resource := td.ResourceSpans().At(0).Resource()
 	first, err := newSpanResourceModel(resource)
 	require.NoError(t, err)
+	require.NotEqual(t, logfields.ResourceRef(resource.Attributes(), first.attributes), first.ref)
 	reordered := pcommon.NewResource()
 	resource.CopyTo(reordered)
 	reordered.Attributes().Remove("service.name")
@@ -196,7 +198,7 @@ func TestTypedSpanResourceIdentityAndService(t *testing.T) {
 	missing, err := newSpanResourceModel(reordered)
 	require.NoError(t, err)
 	require.Empty(t, missing.serviceName)
-	require.NotContains(t, missing.attributes.strings, "service.name", "trace resources retain original attributes")
+	require.NotContains(t, missing.attributes.Strings, "service.name", "trace resources retain original attributes")
 }
 
 func TestTypedSpanRowsDeduplicateResourcesAndClassifyMissingIDs(t *testing.T) {
@@ -451,7 +453,7 @@ func TestTypedSpanCarriersPreserveLegacyFormattingInputs(t *testing.T) {
 			value, exists := attrs.Get(key)
 			require.True(t, exists)
 			require.Equal(t, expected, value.AsString())
-			carrier, err := encodeLogAnyValue(value)
+			carrier, err := logfields.EncodeAnyValue(value)
 			require.NoError(t, err)
 			roundTrip, err := (&ptrace.JSONUnmarshaler{}).UnmarshalTraces([]byte(
 				`{"resourceSpans":[{"scopeSpans":[{"spans":[{"attributes":[{"key":"value","value":` + carrier + `}]}]}]}]}`))

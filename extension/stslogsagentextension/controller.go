@@ -341,13 +341,14 @@ func (c *controller) signalRestart() {
 	state := c.state
 	// Dispatch wins this race with shutdown; the callback may synchronously re-enter it.
 	c.mu.Unlock()
+	// Logged before signalling: the process can exit before this goroutine resumes.
+	c.set.Logger.Info("Logs capability restart requested",
+		zap.String("old_mode", string(state.OldMode)), zap.String("new_mode", string(state.NewMode)))
 	if err := c.requestRestart(); err != nil {
 		c.restartFailed(restartSignal)
 		return
 	}
 	c.restarts.Add(context.Background(), 1, metric.WithAttributes(attribute.String("outcome", "requested")))
-	c.set.Logger.Info("Logs capability restart requested",
-		zap.String("old_mode", string(state.OldMode)), zap.String("new_mode", string(state.NewMode)))
 }
 
 func (c *controller) restartFailed(stage string) {

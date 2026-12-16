@@ -10,6 +10,7 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/google/uuid"
 	lru "github.com/hashicorp/golang-lru/v2"
+	"github.com/stackvista/sts-opentelemetry-collector/exporter/clickhousestsexporter/logfields"
 	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
@@ -46,13 +47,13 @@ func newTypedTracesExporter(cfg *Config) (*typedTracesExporter, error) {
 
 type spanResourceModel struct {
 	ref         uuid.UUID
-	attributes  typedAttributes
+	attributes  logfields.Attributes
 	authScope   []string
 	serviceName string
 }
 
 func newSpanResourceModel(resource pcommon.Resource) (*spanResourceModel, error) {
-	attrs, err := encodeLogAttributes(resource.Attributes())
+	attrs, err := logfields.EncodeAttributes(resource.Attributes())
 	if err != nil {
 		return nil, err
 	}
@@ -61,8 +62,8 @@ func newSpanResourceModel(resource pcommon.Resource) (*spanResourceModel, error)
 		serviceName = service.Str()
 	}
 	return &spanResourceModel{
-		ref:        typedResourceRef(resource.Attributes(), attrs, "otel.spans.resource.v1"),
-		attributes: attrs, authScope: attributesToAuthScope(resource.Attributes()), serviceName: serviceName,
+		ref:        logfields.ResourceRefInDomain(resource.Attributes(), attrs, "otel.spans.resource.v1"),
+		attributes: attrs, authScope: logfields.AuthScope(resource.Attributes()), serviceName: serviceName,
 	}, nil
 }
 
@@ -70,8 +71,8 @@ type typedSpanRow struct {
 	span            ptrace.Span
 	resource        *spanResourceModel
 	scope           pcommon.InstrumentationScope
-	scopeAttributes typedAttributes
-	attributes      typedAttributes
+	scopeAttributes logfields.Attributes
+	attributes      logfields.Attributes
 	events          spanEvents
 	links           spanLinks
 }
@@ -144,9 +145,9 @@ func newTypedSpanRow(
 	span ptrace.Span,
 	resource *spanResourceModel,
 	scope pcommon.InstrumentationScope,
-	scopeAttributes typedAttributes,
+	scopeAttributes logfields.Attributes,
 ) (typedSpanRow, error) {
-	attrs, err := encodeLogAttributes(span.Attributes())
+	attrs, err := logfields.EncodeAttributes(span.Attributes())
 	if err != nil {
 		return typedSpanRow{}, err
 	}
@@ -209,7 +210,7 @@ func typedSpanRows(td ptrace.Traces) spanRowsResult {
 		for j := 0; j < resourceSpans.ScopeSpans().Len(); j++ {
 			scopeSpans := resourceSpans.ScopeSpans().At(j)
 			scope := scopeSpans.Scope()
-			scopeAttrs, err := encodeLogAttributes(scope.Attributes())
+			scopeAttrs, err := logfields.EncodeAttributes(scope.Attributes())
 			if err != nil {
 				result.reject(td, i, j, -1, fmt.Errorf("resource group %d scope %d: %w", i, j, err))
 				continue
@@ -269,7 +270,7 @@ func (e *typedTracesExporter) insertResources(ctx context.Context, resources []*
 	for _, resource := range pending {
 		attrs := resource.attributes
 		if err := batch.Append(
-			now, resource.ref, attrs.strings, attrs.ints, attrs.doubles, attrs.bools, attrs.other, resource.authScope,
+			now, resource.ref, attrs.Strings, attrs.Ints, attrs.Doubles, attrs.Bools, attrs.Other, resource.authScope,
 		); err != nil {
 			_ = batch.Abort()
 			return fmt.Errorf("append resource: %w", err)
@@ -296,8 +297,8 @@ func (e *typedTracesExporter) insertSpans(ctx context.Context, rows []typedSpanR
 			span.StartTimestamp().AsTime(), resource.ref, string(traceID[:]), string(spanID[:]), string(parentID[:]),
 			span.TraceState().AsRaw(), span.Name(), strings.ToLower(span.Kind().String()),
 			resource.serviceName, row.scope.Name(), row.scope.Version(),
-			scope.strings, scope.ints, scope.doubles, scope.bools, scope.other,
-			attrs.strings, attrs.ints, attrs.doubles, attrs.bools, attrs.other,
+			scope.Strings, scope.Ints, scope.Doubles, scope.Bools, scope.Other,
+			attrs.Strings, attrs.Ints, attrs.Doubles, attrs.Bools, attrs.Other,
 			span.EndTimestamp().AsTime().Sub(span.StartTimestamp().AsTime()).Nanoseconds(),
 			strings.ToLower(span.Status().Code().String()), span.Status().Message(), getSpanParentType(span),
 			row.events.times, row.events.names, row.events.attributes,

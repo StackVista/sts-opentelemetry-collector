@@ -9,6 +9,8 @@ import (
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/processor"
 	"go.opentelemetry.io/collector/processor/processorhelper"
+
+	"github.com/stackvista/sts-opentelemetry-collector/common/kubelet"
 )
 
 const typeStr = "k8simageid"
@@ -24,9 +26,9 @@ func NewFactory() processor.Factory {
 
 func createDefaultConfig() component.Config {
 	return &Config{
-		AuthType:               authTypeServiceAccount,
+		ClientConfig:           kubelet.NewDefaultClientConfig(),
 		Timeout:                10 * time.Second,
-		RefreshInterval:        15 * time.Second,
+		RefreshInterval:        5 * time.Second,
 		WaitForMetadataTimeout: 10 * time.Second,
 		PodDeleteGracePeriod:   120 * time.Second,
 	}
@@ -42,7 +44,7 @@ func createMetricsProcessor(
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-	p := newImageIDProcessor(cfg, defaultServiceAccountFiles(), set.Logger)
+	p := newImageIDProcessor(cfg, kubelet.DefaultServiceAccount(), set.Logger)
 	return processorhelper.NewMetrics(ctx, set, cfg, next, p.processMetrics,
 		processorhelper.WithCapabilities(consumer.Capabilities{MutatesData: true}),
 		processorhelper.WithStart(p.start),

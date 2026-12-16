@@ -36,14 +36,14 @@ func deliverFeature(t *testing.T, f *fixture, p *process, reply featureReply) {
 	})
 }
 
-func assertNoRestart(t *testing.T, p *process) {
+func assertNoRestart(t *testing.T, p *process, requested int) {
 	t.Helper()
 	select {
 	case <-p.done:
 		t.Fatal("agent restarted before a fresh stable capability sequence")
 	default:
 	}
-	if len(stressEvents(p, "Logs capability restart requested", "")) != 0 {
+	if len(stressEvents(p, "Logs capability restart requested", "")) != requested {
 		t.Fatal("agent requested a premature capability restart")
 	}
 }
@@ -76,7 +76,7 @@ func TestInjectedCapabilityObservationReset(t *testing.T) {
 					!p.event("Logs capability query rejected", map[string]any{"outcome": reset.outcome}) {
 					t.Fatalf("missing completed reset query outcome %q", reset.outcome)
 				}
-				assertNoRestart(t, p)
+				assertNoRestart(t, p, 0)
 				if reset.name == "authentication" {
 					eventually(t, time.Second, "authentication readiness failure", func() bool {
 						return p.status("/ready") == http.StatusServiceUnavailable
@@ -85,7 +85,7 @@ func TestInjectedCapabilityObservationReset(t *testing.T) {
 				deliverFeature(t, f, p, target)
 				p.ready()
 				deliverFeature(t, f, p, target)
-				assertNoRestart(t, p)
+				assertNoRestart(t, p, 0)
 				bodies := f.appendRecords(0, 0, 1)
 				f.backend.waitBodies(mode, bodies, true)
 				deliverFeature(t, f, p, target)
@@ -138,7 +138,7 @@ func TestInjectedRestartWriteFailureRecoversAfterCooldown(t *testing.T) {
 				}
 				for range 3 {
 					deliverFeature(t, f, p, target)
-					assertNoRestart(t, p)
+					assertNoRestart(t, p, 0)
 				}
 				bodies := f.appendRecords(0, 0, 1)
 				f.backend.waitBodies(mode, bodies, true)
@@ -154,7 +154,7 @@ func TestInjectedRestartWriteFailureRecoversAfterCooldown(t *testing.T) {
 				}
 				for range 2 {
 					deliverFeature(t, f, p, target)
-					assertNoRestart(t, p)
+					assertNoRestart(t, p, 0)
 				}
 				deliverFeature(t, f, p, target)
 				p.wait(5*time.Second, true)

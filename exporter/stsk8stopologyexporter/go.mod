@@ -3,7 +3,7 @@ module github.com/stackvista/sts-opentelemetry-collector/exporter/stsk8stopology
 go 1.27.5
 
 require (
-	github.com/StackVista/stackstate-receiver-go-client v0.0.0-20261021065957-0eec368dd97e
+	github.com/StackVista/stackstate-receiver-go-client v0.0.0-20261214102103-f0cec6cbdfbc
 	github.com/stackvista/sts-opentelemetry-collector/common v0.0.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/component v1.72.0
@@ -19,9 +19,9 @@ require (
 	go.opentelemetry.io/collector/pdata v1.72.0
 	go.opentelemetry.io/otel/metric v1.47.0
 	go.uber.org/zap v1.28.0
-	k8s.io/api v0.37.3
-	k8s.io/apimachinery v0.37.3
-	k8s.io/client-go v0.37.3
+	k8s.io/api v0.37.4
+	k8s.io/apimachinery v0.37.4
+	k8s.io/client-go v0.37.4
 )
 
 require (

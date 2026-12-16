@@ -20,9 +20,15 @@ equivalent: kubeletstats reports usage, not the pod spec and state.
 | `insecure_skip_verify` | `false` | Skip kubelet certificate verification |
 | `pod_expiration_duration` | `15m` | Agent V2's `kubernetes_pod_expiration_duration`; `0` keeps every pod |
 | `collection_interval` | `15s` | The check interval |
-| `timeout` | `10s` | Timeout of one `/pods` request |
+| `timeout` | `10s` | Timeout of one `/pods` request; must be positive |
 
 It needs the kubelet's `nodes/proxy` permission, or `nodes/pods` with fine-grained kubelet authorization.
+
+It shares its `/pods` reads with `k8simageid` when both have the same
+`endpoint`, `auth_type`, `ca_file` and `insecure_skip_verify`: a response read
+less than half the `collection_interval` ago, or a read in flight, is reused. A shared
+read is bounded by the larger `timeout`. Each logs at start whether it created
+or joined the shared client.
 
 ## Series
 

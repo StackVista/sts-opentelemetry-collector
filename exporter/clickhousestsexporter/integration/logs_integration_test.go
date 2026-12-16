@@ -347,6 +347,25 @@ func TestLogsExporter_DropsOnlyRecordsWithoutEitherClock(t *testing.T) {
 	require.Equal(t, uint64(0), ch.count(t, "SELECT count() FROM %s.otel_logs_trace_lookup_v1"))
 }
 
+func TestLogsExporter_OmitsNamespaceLabelContainingCredential(t *testing.T) {
+	ch := startLogStorage(t)
+	exporter := startLogsExporter(t, ch.exporterConfig())
+	logs := testLogs()
+	attrs := logs.ResourceLogs().At(0).Resource().Attributes()
+	attrs.PutEmptyMap("k8s.namespace.name").PutStr("authorization", "fixture")
+	require.NoError(t, exporter.PushLogsData(context.Background(), logs))
+
+	want := []string{"k8s.cluster.name:prod"}
+	rows := ch.logs(t)
+	require.Len(t, rows, 3)
+	for _, row := range rows {
+		require.Equal(t, want, row.AuthScope)
+	}
+	resources := ch.resources(t)
+	require.Len(t, resources, 1)
+	require.Equal(t, want, resources[0].AuthScope)
+}
+
 func TestLogsExporter_NormalizesServiceBeforeResourceHash(t *testing.T) {
 	ch := startLogStorage(t)
 	exporter := startLogsExporter(t, ch.exporterConfig())
