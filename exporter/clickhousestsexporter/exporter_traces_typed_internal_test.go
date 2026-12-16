@@ -199,6 +199,11 @@ func TestTypedSpanResourceIdentityAndService(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, missing.serviceName)
 	require.NotContains(t, missing.attributes.Strings, "service.name", "trace resources retain original attributes")
+	reordered.Attributes().PutStr("service.name", "unknown_service")
+	explicit, err := newSpanResourceModel(reordered)
+	require.NoError(t, err)
+	require.NotEqual(t, missing.ref, explicit.ref)
+	require.Equal(t, "unknown_service", explicit.serviceName)
 }
 
 func TestTypedSpanRowsDeduplicateResourcesAndClassifyMissingIDs(t *testing.T) {
@@ -292,7 +297,7 @@ func (b *spanTestBatch) Send() error {
 
 func testTypedTraceExporter(t *testing.T, conn *spanTestConn) *typedTracesExporter {
 	t.Helper()
-	cache, err := lru.New[uuid.UUID, time.Time](100)
+	cache, err := lru.New[uuid.UUID, spanResourceVersion](100)
 	require.NoError(t, err)
 	return &typedTracesExporter{conn: conn, writtenResources: cache}
 }
@@ -314,7 +319,9 @@ func TestTypedTraceWritePublishesMetadataFirstAndRefreshes(t *testing.T) {
 	require.NoError(t, e.push(context.Background(), td))
 	require.Len(t, conn.batches, 3, "fresh resources need no duplicate publication")
 	key := e.writtenResources.Keys()[0]
-	e.writtenResources.Add(key, time.Now().Add(-logsResourceRefreshInterval))
+	version, _ := e.writtenResources.Get(key)
+	version.writtenAt = time.Now().Add(-logsResourceRefreshInterval)
+	e.writtenResources.Add(key, version)
 	require.NoError(t, e.push(context.Background(), td))
 	require.Len(t, conn.batches, 5, "expired resources refresh before new spans")
 }
@@ -348,6 +355,8 @@ func TestTypedTraceRowsRejectOnlyInvalidScopesOrSpans(t *testing.T) {
 		{"name":"good"}
 	]}]}]}`))
 	require.NoError(t, err)
+	bad := td.ResourceSpans().At(0).ScopeSpans().At(0).Spans().At(0)
+	bad.SetStartTimestamp(pcommon.NewTimestampFromTime(time.Now().Add(72 * time.Hour)))
 	conn := &spanTestConn{}
 	e := testTypedTraceExporter(t, conn)
 	err = e.push(context.Background(), td)
@@ -357,6 +366,9 @@ func TestTypedTraceRowsRejectOnlyInvalidScopesOrSpans(t *testing.T) {
 	require.Equal(t, 1, partial.Data().SpanCount())
 	require.Equal(t, "bad", partial.Data().ResourceSpans().At(0).ScopeSpans().At(0).Spans().At(0).Name())
 	require.Len(t, conn.batches, 2)
+	timestamp, ok := conn.batches[0].rows[0][0].(time.Time)
+	require.True(t, ok)
+	require.True(t, timestamp.Before(bad.StartTimestamp().AsTime()), "a rejected span must not extend resource retention")
 	require.Len(t, conn.batches[1].rows, 1)
 	require.Equal(t, "good", conn.batches[1].rows[0][6])
 }

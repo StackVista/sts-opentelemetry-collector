@@ -214,6 +214,46 @@ func TestTypedTracesExporterRoundTrip(t *testing.T) {
 	require.Equal(t, uint64(4), ch.count(t, "SELECT count() FROM %s.otel_traces_v1"))
 }
 
+func TestTypedTracesExporterKeepsResourcesForFutureSpans(t *testing.T) {
+	ch := startClickHouse(t)
+	ch.applyLogSchema(t, localSpanSchema(t))
+	exporter := startTypedTracesExporter(t, ch)
+	ctx := context.Background()
+	future := time.Now().UTC().Add(72 * time.Hour)
+	assertResourceTimestamp := func(t *testing.T, service string, expected time.Time) {
+		t.Helper()
+		var timestamp time.Time
+		require.NoError(t, ch.db.QueryRow(
+			"SELECT max(Timestamp) FROM "+ch.database+".otel_resources_v1 WHERE Strings['service.name'] = ?", service,
+		).Scan(&timestamp))
+		require.Equal(t, expected, timestamp.UTC())
+	}
+
+	t.Run("first write uses the newest span across resource groups", func(t *testing.T) {
+		td := testTypedTraces()
+		first := td.ResourceSpans().At(0)
+		first.Resource().Attributes().PutStr("service.name", "checkout")
+		first.CopyTo(td.ResourceSpans().AppendEmpty())
+		span := td.ResourceSpans().At(1).ScopeSpans().At(0).Spans().At(0)
+		span.SetStartTimestamp(pcommon.NewTimestampFromTime(future))
+		span.SetEndTimestamp(span.StartTimestamp() + 1)
+
+		require.NoError(t, exporter.PushTraceData(ctx, td))
+		assertResourceTimestamp(t, "checkout", future)
+	})
+
+	t.Run("cached write refreshes for a later span", func(t *testing.T) {
+		td := testTypedTraces()
+		require.NoError(t, exporter.PushTraceData(ctx, td))
+		span := td.ResourceSpans().At(0).ScopeSpans().At(0).Spans().At(0)
+		span.SetStartTimestamp(pcommon.NewTimestampFromTime(future))
+		span.SetEndTimestamp(span.StartTimestamp() + 1)
+
+		require.NoError(t, exporter.PushTraceData(ctx, td))
+		assertResourceTimestamp(t, "cart", future)
+	})
+}
+
 func TestTypedTracesExporterWriteFailureRecovery(t *testing.T) {
 	for _, failedTable := range []string{"otel_resources_v1", "otel_traces_v1"} {
 		t.Run(failedTable, func(t *testing.T) {

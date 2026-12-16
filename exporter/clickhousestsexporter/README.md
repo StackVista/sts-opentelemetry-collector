@@ -59,8 +59,11 @@ Deploy the writer together with StackState's `experimentalOtelLogs` storage
 selection and the matching Helm configuration. Changing this format preserves
 existing tables but does not migrate historical spans or write both formats.
 The typed writer acknowledges resources before span facts and refreshes cached
-resources hourly. A resource write failure prevents fact publication. Retries
-retain the existing at-least-once delivery behavior.
+resources hourly. A future-dated span refreshes its resource early if it starts
+after the cached resource timestamp. Resource writes use the later of receipt
+time and the newest accepted span start, and preserve a later cached timestamp.
+A resource write failure prevents fact publication. Retries retain the existing
+at-least-once delivery behavior.
 
 Span and status words follow the typed query contract, such as `server` and
 `error`. Parent classifications retain `SPAN_PARENT_TYPE_ROOT`,
@@ -76,6 +79,15 @@ Integration tests execute the backend-generated schema, including materialized
 views. The schema-contract CI test checks the snapshot against its pinned
 StackState revision. This does not establish production throughput, retention
 or concurrent-ingestion qualification.
+
+To compare the legacy and typed writers locally, run from the integration
+module with the backend-generated legacy trace schema:
+
+```sh
+cd exporter/clickhousestsexporter/integration
+STACKSTATE_LEGACY_SPAN_SCHEMA_FILE=/path/to/legacy-schema.sql \
+GOWORK=off go test -tags=integration -run '^TestTraceWriterComparison$' -v -count=1 ./...
+```
 
 1. Use [Grafana Clickhouse datasource](https://grafana.com/grafana/plugins/grafana-clickhouse-datasource/) or
    [vertamedia-clickhouse-datasource](https://grafana.com/grafana/plugins/vertamedia-clickhouse-datasource/) to make

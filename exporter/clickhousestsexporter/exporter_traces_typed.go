@@ -29,7 +29,12 @@ const insertTypedSpanResourcesSQL = `INSERT INTO otel_resources_v1
 
 type typedTracesExporter struct {
 	conn             driver.Conn
-	writtenResources *lru.Cache[uuid.UUID, time.Time]
+	writtenResources *lru.Cache[uuid.UUID, spanResourceVersion]
+}
+
+type spanResourceVersion struct {
+	writtenAt time.Time
+	timestamp time.Time
 }
 
 func newTypedTracesExporter(cfg *Config) (*typedTracesExporter, error) {
@@ -37,7 +42,7 @@ func newTypedTracesExporter(cfg *Config) (*typedTracesExporter, error) {
 	if err != nil {
 		return nil, err
 	}
-	cache, err := lru.New[uuid.UUID, time.Time](logsResourceCacheSize)
+	cache, err := lru.New[uuid.UUID, spanResourceVersion](logsResourceCacheSize)
 	if err != nil {
 		_ = conn.Close()
 		return nil, err
@@ -46,10 +51,11 @@ func newTypedTracesExporter(cfg *Config) (*typedTracesExporter, error) {
 }
 
 type spanResourceModel struct {
-	ref         uuid.UUID
-	attributes  logfields.Attributes
-	authScope   []string
-	serviceName string
+	ref             uuid.UUID
+	attributes      logfields.Attributes
+	authScope       []string
+	serviceName     string
+	latestSpanStart time.Time
 }
 
 func newSpanResourceModel(resource pcommon.Resource) (*spanResourceModel, error) {
@@ -196,7 +202,7 @@ func (result *spanRowsResult) reject(td ptrace.Traces, resourceIndex, scopeIndex
 
 func typedSpanRows(td ptrace.Traces) spanRowsResult {
 	result := spanRowsResult{rows: make([]typedSpanRow, 0, td.SpanCount()), rejected: ptrace.NewTraces()}
-	seen := make(map[uuid.UUID]struct{}, td.ResourceSpans().Len())
+	seen := make(map[uuid.UUID]*spanResourceModel, td.ResourceSpans().Len())
 	for i := 0; i < td.ResourceSpans().Len(); i++ {
 		resourceSpans := td.ResourceSpans().At(i)
 		if resourceSpans.ScopeSpans().Len() == 0 {
@@ -206,6 +212,10 @@ func typedSpanRows(td ptrace.Traces) spanRowsResult {
 		if err != nil {
 			result.reject(td, i, -1, -1, fmt.Errorf("resource group %d: %w", i, err))
 			continue
+		}
+		existing, hasAcceptedSpan := seen[resource.ref]
+		if hasAcceptedSpan {
+			resource = existing
 		}
 		for j := 0; j < resourceSpans.ScopeSpans().Len(); j++ {
 			scopeSpans := resourceSpans.ScopeSpans().At(j)
@@ -221,9 +231,13 @@ func typedSpanRows(td ptrace.Traces) spanRowsResult {
 					result.reject(td, i, j, k, fmt.Errorf("resource group %d scope %d span %d: %w", i, j, k, err))
 					continue
 				}
-				if _, exists := seen[resource.ref]; !exists {
+				if !hasAcceptedSpan {
 					result.resources = append(result.resources, resource)
-					seen[resource.ref] = struct{}{}
+					seen[resource.ref] = resource
+					hasAcceptedSpan = true
+				}
+				if start := row.span.StartTimestamp().AsTime(); start.After(resource.latestSpanStart) {
+					resource.latestSpanStart = start
 				}
 				result.rows = append(result.rows, row)
 			}
@@ -252,13 +266,28 @@ func (e *typedTracesExporter) push(ctx context.Context, td ptrace.Traces) error 
 }
 
 func (e *typedTracesExporter) insertResources(ctx context.Context, resources []*spanResourceModel) error {
+	type resourceWrite struct {
+		resource  *spanResourceModel
+		timestamp time.Time
+	}
+
 	now := time.Now()
-	pending := make([]*spanResourceModel, 0, len(resources))
+	pending := make([]resourceWrite, 0, len(resources))
 	for _, resource := range resources {
-		writtenAt, cached := e.writtenResources.Get(resource.ref)
-		if !cached || now.Sub(writtenAt) >= logsResourceRefreshInterval {
-			pending = append(pending, resource)
+		version, cached := e.writtenResources.Get(resource.ref)
+		// Regular spans are covered by the resource TTL margin between hourly refreshes.
+		extendsFutureCoverage := resource.latestSpanStart.After(now) && resource.latestSpanStart.After(version.timestamp)
+		if cached && now.Sub(version.writtenAt) < logsResourceRefreshInterval && !extendsFutureCoverage {
+			continue
 		}
+		timestamp := now
+		if resource.latestSpanStart.After(timestamp) {
+			timestamp = resource.latestSpanStart
+		}
+		if version.timestamp.After(timestamp) {
+			timestamp = version.timestamp
+		}
+		pending = append(pending, resourceWrite{resource: resource, timestamp: timestamp})
 	}
 	if len(pending) == 0 {
 		return nil
@@ -267,10 +296,12 @@ func (e *typedTracesExporter) insertResources(ctx context.Context, resources []*
 	if err != nil {
 		return fmt.Errorf("prepare resources: %w", err)
 	}
-	for _, resource := range pending {
+	for _, write := range pending {
+		resource := write.resource
 		attrs := resource.attributes
 		if err := batch.Append(
-			now, resource.ref, attrs.Strings, attrs.Ints, attrs.Doubles, attrs.Bools, attrs.Other, resource.authScope,
+			write.timestamp, resource.ref, attrs.Strings, attrs.Ints, attrs.Doubles, attrs.Bools, attrs.Other,
+			resource.authScope,
 		); err != nil {
 			_ = batch.Abort()
 			return fmt.Errorf("append resource: %w", err)
@@ -279,8 +310,8 @@ func (e *typedTracesExporter) insertResources(ctx context.Context, resources []*
 	if err := batch.Send(); err != nil {
 		return fmt.Errorf("send resources: %w", err)
 	}
-	for _, resource := range pending {
-		e.writtenResources.Add(resource.ref, now)
+	for _, write := range pending {
+		e.writtenResources.Add(write.resource.ref, spanResourceVersion{writtenAt: now, timestamp: write.timestamp})
 	}
 	return nil
 }
