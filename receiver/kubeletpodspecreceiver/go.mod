@@ -17,8 +17,8 @@ require (
 	go.opentelemetry.io/collector/scraper v0.166.0
 	go.opentelemetry.io/collector/scraper/scraperhelper v0.166.0
 	go.uber.org/zap v1.28.0
-	k8s.io/api v0.37.3
-	k8s.io/apimachinery v0.37.3
+	k8s.io/api v0.37.4
+	k8s.io/apimachinery v0.37.4
 )
 
 require (
