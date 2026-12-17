@@ -11,7 +11,7 @@ require (
 	go.opentelemetry.io/collector/pdata v1.72.0
 	go.opentelemetry.io/collector/pdata/xpdata v0.166.0
 	go.opentelemetry.io/otel/metric v1.47.0
-	google.golang.org/grpc v1.85.0
+	google.golang.org/grpc v1.85.1
 )
 
 require (
