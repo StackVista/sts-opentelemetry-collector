@@ -427,9 +427,11 @@ jobs:
           GH_TOKEN: ${{ steps.stackstate-schema-token.outputs.token }}
           # renovate: datasource=git-refs depName=https://github.com/StackVista/stackstate
           STACKSTATE_SCHEMA_REF_VERSION: ad611298332192416c99ad3ebb33cb9d2145e3da
+          # Span schema includes the new typed writer contract; promote this pin after the platform stack merges.
+          STACKSTATE_SPAN_SCHEMA_REF_VERSION: a39e807cd9bc81602596f6d823b8ba58a86e626f
         run: |
           cd exporter/clickhousestsexporter/integration
-          GOWORK=off go test -tags "integration schema_contract" -run TestLogsExporter_MatchesStackStateSchema -v ./...
+          GOWORK=off go test -tags "integration schema_contract" -run 'Test(Logs|TypedTraces)Exporter_MatchesStackStateSchema' -v ./...
 
   e2e-test:
     needs: build

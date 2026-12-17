@@ -196,6 +196,11 @@ func writeLogJSONString(encoded *strings.Builder, value string) {
 }
 
 func ResourceRef(attrs pcommon.Map, encoded Attributes) uuid.UUID {
+	return ResourceRefInDomain(attrs, encoded, "otel.logs.resource.v1")
+}
+
+// ResourceRefInDomain keeps otherwise identical resources distinct across signal formats.
+func ResourceRefInDomain(attrs pcommon.Map, encoded Attributes, domain string) uuid.UUID {
 	var keyBuffer [16]string
 	keys := keyBuffer[:0]
 	attrs.Range(func(key string, _ pcommon.Value) bool {
@@ -204,7 +209,7 @@ func ResourceRef(attrs pcommon.Map, encoded Attributes) uuid.UUID {
 	})
 	slices.Sort(keys)
 	data := make([]byte, 0, 1024)
-	data = append(data, "otel.logs.resource.v1"...)
+	data = append(data, domain...)
 	for _, key := range keys {
 		value, _ := attrs.Get(key)
 		data = binary.LittleEndian.AppendUint64(data, uint64(len(key)))
