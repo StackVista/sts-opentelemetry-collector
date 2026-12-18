@@ -67,6 +67,7 @@ var ExpectedComponentMappingFields = struct {
 	FieldMapping: []string{
 		"AdditionalIdentifiers",
 		"Tags",
+		"Properties",
 		"Version",
 		"Configuration",
 		"Status",
@@ -124,11 +125,7 @@ func TestExpressionRefManager_UpdateAndCurrent_ComponentAndRelation(t *testing.T
 
 			Required: &settingsproto.OtelComponentMappingFieldMapping{
 				Tags: &[]settingsproto.OtelTagMapping{
-					{
-						Source:  aExpr("span.attributes"),
-						Pattern: ptr("service.\\(.*)"),
-						Target:  "service.${1}",
-					},
+					settingsproto.NewEntriesTagMapping(aExpr("span.attributes"), ptr("service.\\(.*)"), ptr("service.${1}")),
 				},
 			},
 		},
@@ -152,10 +149,10 @@ func TestExpressionRefManager_UpdateAndCurrent_ComponentAndRelation(t *testing.T
 					Expression: "pick(log.body, ['metadata', 'spec'])",
 				},
 				Tags: &[]settingsproto.OtelTagMapping{
-					{
-						Source: aExpr("log.attributes['my-attr']"),
-						Target: "my-attr",
-					},
+					settingsproto.NewValueTagMapping(aExpr("log.attributes['my-attr']"), "my-attr"),
+				},
+				Properties: &[]settingsproto.OtelPropertyMapping{
+					settingsproto.NewValuePropertyMapping(aExpr("log.attributes['my-property-attr']"), "my-property"),
 				},
 			},
 		},
@@ -202,7 +199,7 @@ func TestExpressionRefManager_UpdateAndCurrent_ComponentAndRelation(t *testing.T
 	compRefs = refManager.Current(settingsproto.LOGS, "comp-2")
 	require.NotNil(t, compRefs)
 	require.ElementsMatch(t, []string{"body"}, compRefs.Log.FieldKeys)
-	require.ElementsMatch(t, []string{"my-attr"}, compRefs.Log.AttributeKeys)
+	require.ElementsMatch(t, []string{"my-attr", "my-property-attr"}, compRefs.Log.AttributeKeys)
 	require.ElementsMatch(t, []string{"service.name"}, compRefs.Resource.AttributeKeys)
 
 	// Traces signal -> relation expressionRefSummaries

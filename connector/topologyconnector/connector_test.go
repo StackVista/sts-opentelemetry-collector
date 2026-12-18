@@ -97,10 +97,6 @@ func newConnectorEnv(t *testing.T, signal settingsproto.OtelInputSignal) *connec
 			Name:          "tag_regex_cache",
 			EnableMetrics: false,
 		},
-		metrics.MeteredCacheSettings{
-			Name:          "tag_template_cache",
-			EnableMetrics: false,
-		},
 	)
 
 	metadataPublisher := NewMetadataPublisher(logger)
@@ -706,10 +702,7 @@ func createSimpleTraceComponentMapping(id string) settingsproto.OtelComponentMap
 			TypeName:   strExpr("'service-instance'"),
 			Required: &settingsproto.OtelComponentMappingFieldMapping{
 				Tags: &[]settingsproto.OtelTagMapping{
-					{
-						Source: anyExpr(`span.attributes["http.status_code"]`),
-						Target: "status_code",
-					},
+					settingsproto.NewValueTagMapping(anyExpr(`span.attributes["http.status_code"]`), "status_code"),
 				},
 			},
 		},
@@ -769,10 +762,7 @@ func createSimpleMetricComponentMapping(id string) settingsproto.OtelComponentMa
 			TypeName:   strExpr("'service-instance'"),
 			Required: &settingsproto.OtelComponentMappingFieldMapping{
 				Tags: &[]settingsproto.OtelTagMapping{
-					{
-						Source: anyExpr(`datapoint.attributes["http.status_code"]`),
-						Target: "status_code",
-					},
+					settingsproto.NewValueTagMapping(anyExpr(`datapoint.attributes["http.status_code"]`), "status_code"),
 				},
 			},
 		},

@@ -3,6 +3,7 @@ package internal
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sort"
 	"testing"
@@ -51,32 +52,17 @@ func TestMappingSpan_MapComponent(t *testing.T) {
 					TypeName:   strExpr("'service'"),
 					Optional: &settingsproto.OtelComponentMappingFieldMapping{
 						Tags: &[]settingsproto.OtelTagMapping{
-							{
-								Source: anyExpr("span.attributes['priority']"),
-								Target: "priority",
-							},
-							{
-								Source: anyExpr("scope.attributes['name']"),
-								Target: "scopeName",
-							},
-							{
-								Source: anyExpr("resource.attributes['name']"),
-								Target: "resourceName",
-							},
+							settingsproto.NewValueTagMapping(anyExpr("span.attributes['priority']"), "priority"),
+							settingsproto.NewValueTagMapping(anyExpr("scope.attributes['name']"), "scopeName"),
+							settingsproto.NewValueTagMapping(anyExpr("resource.attributes['name']"), "resourceName"),
 						},
 					},
 					Required: &settingsproto.OtelComponentMappingFieldMapping{
 						Configuration: ptr(anyExpr("omit(span.attributes, ['priority'])")),
 						Status:        ptr(anyExpr("pick(span.attributes, ['priority', 'kind'])")),
 						Tags: &[]settingsproto.OtelTagMapping{
-							{
-								Source: anyExpr("span.attributes['kind']"),
-								Target: "kind",
-							},
-							{
-								Source: anyExpr("span.attributes['amount']"),
-								Target: "amount",
-							},
+							settingsproto.NewValueTagMapping(anyExpr("span.attributes['kind']"), "kind"),
+							settingsproto.NewValueTagMapping(anyExpr("span.attributes['amount']"), "amount"),
 						},
 					},
 				},
@@ -108,6 +94,67 @@ func TestMappingSpan_MapComponent(t *testing.T) {
 			expectErr: nil,
 		},
 		{
+			name: "property mappings are emitted as properties, not tags",
+			mapping: &settingsproto.OtelComponentMapping{
+				Output: settingsproto.OtelComponentMappingOutput{
+					Identifier: strExpr(`resource.attributes["service.name"]`),
+					Name:       strExpr("resource.attributes['service.name']"),
+					TypeName:   strExpr("'service'"),
+					Optional: &settingsproto.OtelComponentMappingFieldMapping{
+						Properties: &[]settingsproto.OtelPropertyMapping{
+							settingsproto.NewValuePropertyMapping(anyExpr("span.attributes['priority']"), "kind"),
+							settingsproto.NewValuePropertyMapping(anyExpr(`span.attributes["non-existing-attr"]`), "missing"),
+						},
+					},
+					Required: &settingsproto.OtelComponentMappingFieldMapping{
+						Tags: &[]settingsproto.OtelTagMapping{
+							settingsproto.NewValueTagMapping(anyExpr("span.attributes['priority']"), "priority"),
+						},
+						Properties: &[]settingsproto.OtelPropertyMapping{
+							settingsproto.NewValuePropertyMapping(anyExpr("span.attributes['kind']"), "kind"),
+							settingsproto.NewEntriesPropertyMapping(anyExpr("resource.attributes"), ptr(`^service\.(.*)$`), ptr("service_${1}")),
+						},
+					},
+				},
+			},
+			evalContext: spanEvalContext,
+			vars:        map[string]any{},
+			want: &topostreamv1.TopologyStreamComponent{
+				ExternalId:  "billing",
+				Identifiers: []string{"billing"},
+				Name:        "billing",
+				TypeName:    "service",
+				Tags:        []string{"priority:urgent"},
+				Properties: map[string]string{
+					"kind":              "licence",
+					"service_name":      "billing",
+					"service_namespace": "billing-ns",
+				},
+			},
+			expectErr: nil,
+		},
+		{
+			name: "invalid required property mapping produces an error",
+			mapping: &settingsproto.OtelComponentMapping{
+				Output: settingsproto.OtelComponentMappingOutput{
+					Identifier: strExpr(`resource.attributes["service.name"]`),
+					Name:       strExpr("resource.attributes['service.name']"),
+					TypeName:   strExpr("'service'"),
+					Required: &settingsproto.OtelComponentMappingFieldMapping{
+						Properties: &[]settingsproto.OtelPropertyMapping{
+							settingsproto.NewValuePropertyMapping(anyExpr(`span.attributes["non-existing-attr"]`), "missing"),
+						},
+					},
+				},
+			},
+			evalContext: spanEvalContext,
+			vars:        map[string]any{},
+			want:        nil,
+			expectErr: []error{
+				errors.New(`properties: failed to evaluate OtelPropertyMapping source "span.attributes[\"non-existing-attr\"]": no such key: non-existing-attr`),
+			},
+		},
+		{
 			name: "valid mapping with minimal set of properties",
 			mapping: &settingsproto.OtelComponentMapping{
 				Output: settingsproto.OtelComponentMappingOutput{
@@ -136,22 +183,13 @@ func TestMappingSpan_MapComponent(t *testing.T) {
 					TypeName:   strExpr(`'service'`),
 					Optional: &settingsproto.OtelComponentMappingFieldMapping{
 						Tags: &[]settingsproto.OtelTagMapping{
-							{
-								Source: anyExpr("span.attributes['priority']"),
-								Target: "priority",
-							},
+							settingsproto.NewValueTagMapping(anyExpr("span.attributes['priority']"), "priority"),
 						},
 					},
 					Required: &settingsproto.OtelComponentMappingFieldMapping{
 						Tags: &[]settingsproto.OtelTagMapping{
-							{
-								Source: anyExpr("span.attributes['kind']"),
-								Target: "kind",
-							},
-							{
-								Source: anyExpr("span.attributes['amount']"),
-								Target: "amount",
-							},
+							settingsproto.NewValueTagMapping(anyExpr("span.attributes['kind']"), "kind"),
+							settingsproto.NewValueTagMapping(anyExpr("span.attributes['amount']"), "amount"),
 						},
 					},
 				},
@@ -176,22 +214,13 @@ func TestMappingSpan_MapComponent(t *testing.T) {
 						},
 
 						Tags: &[]settingsproto.OtelTagMapping{
-							{
-								Source: anyExpr(`span.attributes["non-existing-attr4"]`),
-								Target: "priority",
-							},
+							settingsproto.NewValueTagMapping(anyExpr(`span.attributes["non-existing-attr4"]`), "priority"),
 						},
 					},
 					Required: &settingsproto.OtelComponentMappingFieldMapping{
 						Tags: &[]settingsproto.OtelTagMapping{
-							{
-								Source: anyExpr("span.attributes.kind"),
-								Target: "kind",
-							},
-							{
-								Source: anyExpr("span.attributes.amount"),
-								Target: "amount",
-							},
+							settingsproto.NewValueTagMapping(anyExpr("span.attributes.kind"), "kind"),
+							settingsproto.NewValueTagMapping(anyExpr("span.attributes.amount"), "amount"),
 						},
 					},
 				},
@@ -222,22 +251,13 @@ func TestMappingSpan_MapComponent(t *testing.T) {
 						},
 
 						Tags: &[]settingsproto.OtelTagMapping{
-							{
-								Source: anyExpr(`span.attributes["nope`),
-								Target: "priority",
-							},
+							settingsproto.NewValueTagMapping(anyExpr(`span.attributes["nope`), "priority"),
 						},
 					},
 					Required: &settingsproto.OtelComponentMappingFieldMapping{
 						Tags: &[]settingsproto.OtelTagMapping{
-							{
-								Source: anyExpr("span.attributes['kind']"),
-								Target: "kind",
-							},
-							{
-								Source: anyExpr("span.attributes['amount']"),
-								Target: "amount",
-							},
+							settingsproto.NewValueTagMapping(anyExpr("span.attributes['kind']"), "kind"),
+							settingsproto.NewValueTagMapping(anyExpr("span.attributes['amount']"), "amount"),
 						},
 					},
 				},
@@ -254,15 +274,12 @@ func TestMappingSpan_MapComponent(t *testing.T) {
 		},
 	}
 
-	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second), makeMeteredCacheSettings(100, 30*time.Second))
+	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			eval, _ := NewCELEvaluator(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
 			got, err := mapper.MapComponent(tt.mapping, eval, tt.evalContext.CloneWithVariables(tt.vars))
 			assert.Equal(t, errorStrings(tt.expectErr), errorStrings(err))
-			if got != nil {
-				sort.Strings(got.Tags)
-			}
 			if tt.want != nil {
 				sort.Strings(tt.want.Tags)
 			}
@@ -310,14 +327,8 @@ func TestResolveTagMappings(t *testing.T) {
 		{
 			name: "simple mapping without pattern",
 			mappings: []settingsproto.OtelTagMapping{
-				{
-					Source: anyExpr(`resource.attributes["service.name"]`),
-					Target: "service.name",
-				},
-				{
-					Source: anyExpr("'static-value'"),
-					Target: "static",
-				},
+				settingsproto.NewValueTagMapping(anyExpr(`resource.attributes["service.name"]`), "service.name"),
+				settingsproto.NewValueTagMapping(anyExpr("'static-value'"), "static"),
 			},
 			want: map[string]string{
 				"service.name": "billing",
@@ -327,11 +338,7 @@ func TestResolveTagMappings(t *testing.T) {
 		{
 			name: "mapping with regex pattern and capture group",
 			mappings: []settingsproto.OtelTagMapping{
-				{
-					Source:  anyExpr("scope.attributes"),
-					Pattern: ptr("telemetry.sdk.(.*)"),
-					Target:  "otel.${1}",
-				},
+				settingsproto.NewEntriesTagMapping(anyExpr("scope.attributes"), ptr("telemetry.sdk.(.*)"), ptr("otel.${1}")),
 			},
 			want: map[string]string{
 				"otel.lang":    "java",
@@ -342,11 +349,7 @@ func TestResolveTagMappings(t *testing.T) {
 		{
 			name: "mapping with multiple capture groups",
 			mappings: []settingsproto.OtelTagMapping{
-				{
-					Source:  anyExpr("scope.attributes"),
-					Pattern: ptr("telemetry.(sdk).(.*)"),
-					Target:  "otel.${1}.${2}",
-				},
+				settingsproto.NewEntriesTagMapping(anyExpr("scope.attributes"), ptr("telemetry.(sdk).(.*)"), ptr("otel.${1}.${2}")),
 			},
 			want: map[string]string{
 				"otel.sdk.lang":    "java",
@@ -357,26 +360,15 @@ func TestResolveTagMappings(t *testing.T) {
 		{
 			name: "mapping with regex that matches nothing",
 			mappings: []settingsproto.OtelTagMapping{
-				{
-					Source:  anyExpr("scope.attributes"),
-					Pattern: ptr("foo(.*)"),
-					Target:  "ignored.${1}",
-				},
+				settingsproto.NewEntriesTagMapping(anyExpr("scope.attributes"), ptr("foo(.*)"), ptr("ignored.${1}")),
 			},
 			want: map[string]string{}, // no matches
 		},
 		{
 			name: "mixed simple and regex mappings",
 			mappings: []settingsproto.OtelTagMapping{
-				{
-					Source: anyExpr(`resource.attributes["service.name"]`),
-					Target: "service",
-				},
-				{
-					Source:  anyExpr("scope.attributes"),
-					Pattern: ptr("telemetry.sdk.(.*)"),
-					Target:  "otel.${1}",
-				},
+				settingsproto.NewValueTagMapping(anyExpr(`resource.attributes["service.name"]`), "service"),
+				settingsproto.NewEntriesTagMapping(anyExpr("scope.attributes"), ptr("telemetry.sdk.(.*)"), ptr("otel.${1}")),
 			},
 			want: map[string]string{
 				"service":      "billing",
@@ -386,31 +378,28 @@ func TestResolveTagMappings(t *testing.T) {
 			},
 		},
 		{
-			name: "invalid map source without pattern (string expression expected)",
+			name: "values without pattern are converted the same way as pattern matches",
 			mappings: []settingsproto.OtelTagMapping{
-				{
-					Source: anyExpr("scope.attributes"),
-					Target: "oops",
-				},
+				settingsproto.NewValueTagMapping(anyExpr(`scope.attributes["telemetry.sdk.intAttr"]`), "int"),
+				settingsproto.NewValueTagMapping(anyExpr(`resource.attributes["service.name"] == "billing"`), "bool"),
+				settingsproto.NewValueTagMapping(anyExpr(`resource.attributes["process.command_args"]`), "list"),
+				settingsproto.NewValueTagMapping(anyExpr(`resource.attributes["deployment"]`), "map"),
 			},
-			want:          map[string]string{},
-			errorContains: "failed to evaluate OtelTagMapping source \"scope.attributes\": expected string type, got: map(string, dyn), for expression 'scope.attributes'",
+			want: map[string]string{
+				"int":  "5",
+				"bool": "true",
+				"list": "java -jar app.jar",
+				"map":  `{"env":"prod","region":"eu-west-1"}`,
+			},
 		},
 		// cases for group merge mapping and explicit mapping trying to populate the same key
 		{
 			name: "explicit mapping overrides merged group key",
 			mappings: []settingsproto.OtelTagMapping{
-				{
-					// Group mapping injects all scope Attributes with pattern
-					Source:  anyExpr("scope.attributes"),
-					Pattern: ptr("telemetry.sdk.(.*)"),
-					Target:  "otel.${1}",
-				},
-				{
-					// Explicit mapping for one key that would otherwise be produced by the group
-					Source: anyExpr("'overridden-value'"),
-					Target: "otel.lang",
-				},
+				// Group mapping injects all scope Attributes with pattern
+				settingsproto.NewEntriesTagMapping(anyExpr("scope.attributes"), ptr("telemetry.sdk.(.*)"), ptr("otel.${1}")),
+				// Explicit mapping for one key that would otherwise be produced by the group
+				settingsproto.NewValueTagMapping(anyExpr("'overridden-value'"), "otel.lang"),
 			},
 			want: map[string]string{
 				"otel.lang":    "overridden-value", // explicit wins
@@ -421,15 +410,8 @@ func TestResolveTagMappings(t *testing.T) {
 		{
 			name: "merged group mapping does not override explicit key",
 			mappings: []settingsproto.OtelTagMapping{
-				{
-					Source: anyExpr("'explicit-value'"),
-					Target: "otel.lang",
-				},
-				{
-					Source:  anyExpr("scope.attributes"),
-					Pattern: ptr("telemetry.sdk.(.*)"),
-					Target:  "otel.${1}",
-				},
+				settingsproto.NewValueTagMapping(anyExpr("'explicit-value'"), "otel.lang"),
+				settingsproto.NewEntriesTagMapping(anyExpr("scope.attributes"), ptr("telemetry.sdk.(.*)"), ptr("otel.${1}")),
 			},
 			want: map[string]string{
 				"otel.lang":    "explicit-value", // explicit preserved
@@ -440,15 +422,8 @@ func TestResolveTagMappings(t *testing.T) {
 		{
 			name: "explicit mapping overrides merged resource attribute",
 			mappings: []settingsproto.OtelTagMapping{
-				{
-					Source:  anyExpr("resource.attributes"),
-					Pattern: ptr("(.*)"),
-					Target:  "res.${1}",
-				},
-				{
-					Source: anyExpr("'special'"),
-					Target: "res.name",
-				},
+				settingsproto.NewEntriesTagMapping(anyExpr("resource.attributes"), ptr("(.*)"), ptr("res.${1}")),
+				settingsproto.NewValueTagMapping(anyExpr("'special'"), "res.name"),
 			},
 			want: map[string]string{
 				"res.service.name":         "billing",
@@ -460,11 +435,7 @@ func TestResolveTagMappings(t *testing.T) {
 		{
 			name: "merge full attribute map without overrides",
 			mappings: []settingsproto.OtelTagMapping{
-				{
-					Source:  anyExpr("scope.attributes"),
-					Pattern: ptr("(.*)"),
-					Target:  "all.${1}",
-				},
+				settingsproto.NewEntriesTagMapping(anyExpr("scope.attributes"), ptr("(.*)"), ptr("all.${1}")),
 			},
 			want: map[string]string{
 				"all.telemetry.sdk.lang":    "java",
@@ -475,11 +446,7 @@ func TestResolveTagMappings(t *testing.T) {
 		{
 			name: "merge filtered attribute map by prefix",
 			mappings: []settingsproto.OtelTagMapping{
-				{
-					Source:  anyExpr("scope.attributes"),
-					Pattern: ptr("telemetry.sdk.(.*)"),
-					Target:  "filtered.${1}",
-				},
+				settingsproto.NewEntriesTagMapping(anyExpr("scope.attributes"), ptr("telemetry.sdk.(.*)"), ptr("filtered.${1}")),
 			},
 			want: map[string]string{
 				"filtered.lang":    "java",
@@ -490,18 +457,14 @@ func TestResolveTagMappings(t *testing.T) {
 		{
 			name: "invalid source: not a map with pattern",
 			mappings: []settingsproto.OtelTagMapping{
-				{
-					Source:  anyExpr("resource.attributes['service.name']"),
-					Pattern: ptr("telemetry.sdk.(.*)"),
-					Target:  "oops",
-				},
+				settingsproto.NewEntriesTagMapping(anyExpr("resource.attributes['service.name']"), ptr("telemetry.sdk.(.*)"), ptr("oops")),
 			},
 			want:          map[string]string{},
 			errorContains: "expected 'map[string]any', got 'string'",
 		},
 	}
 
-	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second), makeMeteredCacheSettings(100, 30*time.Second))
+	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -515,6 +478,111 @@ func TestResolveTagMappings(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+func TestResolveTagMappings_ComputedCollections(t *testing.T) {
+	eval, _ := NewCELEvaluator(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
+	baseCtx := NewSpanEvalContext(
+		NewSpan("name", "client", "ok", "", map[string]any{}),
+		NewScope("name", "version", map[string]any{}),
+		NewResource(map[string]any{"service.name": "billing", "replicas": int64(3)}),
+	)
+	vars, varErrs := EvalVariables(eval, baseCtx, &[]settingsproto.OtelVariableMapping{
+		{Name: "list", Value: anyExpr(`["a", resource.attributes["service.name"]]`)},
+		{Name: "map", Value: anyExpr(`{"service": resource.attributes["service.name"], "nested": {"n": 1}}`)},
+		{Name: "bag", Value: anyExpr(`{"computed.list": [1, 2], "computed.map": {"k": true}}`)},
+	})
+	require.Empty(t, varErrs)
+	ctx := baseCtx.CloneWithVariables(vars)
+
+	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
+	got, errs := mapper.ResolveTagMappings([]settingsproto.OtelTagMapping{
+		settingsproto.NewValueTagMapping(anyExpr(`["x", resource.attributes["replicas"]]`), "list"),
+		settingsproto.NewValueTagMapping(anyExpr(`{"replicas": resource.attributes["replicas"]}`), "map"),
+		settingsproto.NewValueTagMapping(anyExpr(`vars.list`), "var.list"),
+		settingsproto.NewValueTagMapping(anyExpr(`vars.map`), "var.map"),
+		settingsproto.NewEntriesTagMapping(anyExpr(`vars.bag`), ptr(`computed\.(.*)`), ptr("bag.${1}")),
+	}, eval, ctx)
+
+	require.Empty(t, errs)
+	assert.Equal(t, map[string]string{
+		"list":     "x 3",
+		"map":      `{"replicas":3}`,
+		"var.list": "a billing",
+		"var.map":  `{"nested":{"n":1},"service":"billing"}`,
+		"bag.list": "1 2",
+		"bag.map":  `{"k":true}`,
+	}, got)
+}
+
+func TestResolveKeyValueMappings_Variants(t *testing.T) {
+	eval, _ := NewCELEvaluator(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
+	ctx := NewSpanEvalContext(
+		NewSpan("name", "client", "ok", "", map[string]any{}),
+		NewScope("name", "version", map[string]any{}),
+		NewResource(map[string]any{"app": "cart", "label.tier": "web", "replicas": int64(3)}),
+	)
+	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
+	attrs := anyExpr("resource.attributes")
+
+	t.Run("entries without keyPattern and targetTemplate keep every key", func(t *testing.T) {
+		got, errs := mapper.ResolvePropertyMappings([]settingsproto.OtelPropertyMapping{
+			settingsproto.NewEntriesPropertyMapping(attrs, nil, nil),
+		}, eval, ctx)
+		require.Empty(t, errs)
+		assert.Equal(t, map[string]string{"app": "cart", "label.tier": "web", "replicas": "3"}, got)
+	})
+
+	t.Run("targetTemplate without keyPattern refers to the whole key", func(t *testing.T) {
+		got, errs := mapper.ResolveTagMappings([]settingsproto.OtelTagMapping{
+			settingsproto.NewEntriesTagMapping(attrs, nil, ptr("attr.${0}")),
+		}, eval, ctx)
+		require.Empty(t, errs)
+		assert.Equal(t, map[string]string{"attr.app": "cart", "attr.label.tier": "web", "attr.replicas": "3"}, got)
+	})
+
+	t.Run("keyPattern without targetTemplate keeps the matching keys", func(t *testing.T) {
+		got, errs := mapper.ResolveTagMappings([]settingsproto.OtelTagMapping{
+			settingsproto.NewEntriesTagMapping(attrs, ptr(`^label\.`), nil),
+		}, eval, ctx)
+		require.Empty(t, errs)
+		assert.Equal(t, map[string]string{"label.tier": "web"}, got)
+	})
+
+	t.Run("tags and properties resolve the same mappings the same way", func(t *testing.T) {
+		tags, tagErrs := mapper.ResolveTagMappings([]settingsproto.OtelTagMapping{
+			settingsproto.NewValueTagMapping(anyExpr(`resource.attributes["replicas"]`), "replicas"),
+			settingsproto.NewEntriesTagMapping(attrs, ptr(`^label\.(.*)$`), ptr("${1}")),
+		}, eval, ctx)
+		properties, propertyErrs := mapper.ResolvePropertyMappings([]settingsproto.OtelPropertyMapping{
+			settingsproto.NewValuePropertyMapping(anyExpr(`resource.attributes["replicas"]`), "replicas"),
+			settingsproto.NewEntriesPropertyMapping(attrs, ptr(`^label\.(.*)$`), ptr("${1}")),
+		}, eval, ctx)
+		require.Empty(t, tagErrs)
+		require.Empty(t, propertyErrs)
+		assert.Equal(t, map[string]string{"replicas": "3", "tier": "web"}, tags)
+		assert.Equal(t, tags, properties)
+	})
+
+	t.Run("tag mappings without kind are read in the compatibility form", func(t *testing.T) {
+		var mappings []settingsproto.OtelTagMapping
+		require.NoError(t, json.Unmarshal([]byte(`[
+			{"source": {"expression": "resource.attributes[\"app\"]"}, "target": "app"},
+			{"source": {"expression": "resource.attributes"}, "target": "l.${1}", "pattern": "^label\\.(.*)$"}
+		]`), &mappings))
+		got, errs := mapper.ResolveTagMappings(mappings, eval, ctx)
+		require.Empty(t, errs)
+		assert.Equal(t, map[string]string{"app": "cart", "l.tier": "web"}, got)
+	})
+
+	t.Run("unknown kind is reported", func(t *testing.T) {
+		var mappings []settingsproto.OtelPropertyMapping
+		require.NoError(t, json.Unmarshal([]byte(`[{"kind": "other", "source": {"expression": "resource.attributes"}}]`), &mappings))
+		got, errs := mapper.ResolvePropertyMappings(mappings, eval, ctx)
+		assert.Empty(t, got)
+		require.Len(t, errs, 1)
+		assert.EqualError(t, errs[0], `invalid OtelPropertyMapping: unknown mapping kind "other"`)
+	})
 }
 
 func TestMapping_MapRelation(t *testing.T) {
@@ -657,7 +725,7 @@ func TestMapping_MapRelation(t *testing.T) {
 		},
 	}
 
-	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second), makeMeteredCacheSettings(100, 30*time.Second))
+	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			eval, _ := NewCELEvaluator(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
@@ -685,7 +753,7 @@ func errorStrings(errs []error) []string {
 func TestNestedConfigurationAndStatus(t *testing.T) {
 	evaluator, err := NewCELEvaluator(context.Background(), makeMeteredCacheSettings(100, time.Minute))
 	require.NoError(t, err)
-	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, time.Minute), makeMeteredCacheSettings(100, time.Minute))
+	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, time.Minute))
 	ctx := NewLogEvalContext(NewLog("object", map[string]any{
 		"metadata": map[string]any{"name": "example", "managedFields": []any{"noise"}},
 		"spec":     map[string]any{"replicas": int64(2)},
@@ -714,4 +782,36 @@ func TestNestedConfigurationAndStatus(t *testing.T) {
 		"conditions": []any{map[string]any{"ready": true, "reason": nil}},
 		"nested":     map[string]any{"count": float64(2)},
 	}, component.StatusData.AsMap())
+}
+
+func TestResolveTagMappings_RegexTargets(t *testing.T) {
+	testResource := ptrace.NewResourceSpans()
+	attrs := testResource.Resource().Attributes()
+	attrs.PutStr("old.threshold", "1")
+	attrs.PutStr("new.threshold", "2")
+	attrs.PutStr("label.app", "cart")
+	attrs.PutEmptyBytes("blob").FromRaw([]byte{1, 2})
+
+	eval, _ := NewCELEvaluator(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
+	ctx := NewSpanEvalContext(
+		NewSpan("name", "client", "ok", "", ptrace.NewSpan().Attributes().AsRaw()),
+		NewScope("name", "version", ptrace.NewScopeSpans().Scope().Attributes().AsRaw()),
+		NewResource(attrs.AsRaw()),
+	)
+	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
+
+	t.Run("source keys mapping to the same target resolve in sorted key order", func(t *testing.T) {
+		mappings := []settingsproto.OtelTagMapping{settingsproto.NewEntriesTagMapping(anyExpr("resource.attributes"), ptr(`(?:old|new)\.(threshold)`), ptr("${1}"))}
+		for i := 0; i < 20; i++ {
+			got, errs := mapper.ResolveTagMappings(mappings, eval, ctx)
+			require.Empty(t, errs)
+			assert.Equal(t, map[string]string{"threshold": "2"}, got)
+		}
+	})
+
+	t.Run("braced capture group followed by text, unmatched bytes value ignored", func(t *testing.T) {
+		got, errs := mapper.ResolveTagMappings([]settingsproto.OtelTagMapping{settingsproto.NewEntriesTagMapping(anyExpr("resource.attributes"), ptr(`label\.(.*)`), ptr("selector_${1}_label"))}, eval, ctx)
+		require.Empty(t, errs)
+		assert.Equal(t, map[string]string{"selector_app_label": "cart"}, got)
+	})
 }

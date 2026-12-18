@@ -1,6 +1,7 @@
 package settingsproto
 
 import (
+	"bytes"
 	"fmt"
 	"reflect"
 )
@@ -103,4 +104,46 @@ func GetSettingType[T any]() (SettingType, error) {
 	default:
 		return "", fmt.Errorf("unsupported type: %s", t.Name())
 	}
+}
+
+// NewValueTagMapping and the other mapping constructors build the tag and property mapping unions.
+func NewValueTagMapping(source OtelAnyExpression, target string) OtelTagMapping {
+	var m OtelTagMapping
+	mustSet(m.FromOtelValueMapping(OtelValueMapping{Source: source, Target: target}))
+	return m
+}
+
+func NewEntriesTagMapping(source OtelAnyExpression, keyPattern, targetTemplate *string) OtelTagMapping {
+	var m OtelTagMapping
+	mustSet(m.FromOtelEntriesMapping(OtelEntriesMapping{Source: source, KeyPattern: keyPattern, TargetTemplate: targetTemplate}))
+	return m
+}
+
+func NewValuePropertyMapping(source OtelAnyExpression, target string) OtelPropertyMapping {
+	var m OtelPropertyMapping
+	mustSet(m.FromOtelValueMapping(OtelValueMapping{Source: source, Target: target}))
+	return m
+}
+
+func NewEntriesPropertyMapping(source OtelAnyExpression, keyPattern, targetTemplate *string) OtelPropertyMapping {
+	var m OtelPropertyMapping
+	mustSet(m.FromOtelEntriesMapping(OtelEntriesMapping{Source: source, KeyPattern: keyPattern, TargetTemplate: targetTemplate}))
+	return m
+}
+
+// mustSet panics on the JSON encoding errors of the union setters, which cannot occur for these plain structs.
+func mustSet(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+// DeepCopy keeps the unexported union when the settings cache copies settings with github.com/mohae/deepcopy,
+// which only copies exported fields.
+func (t OtelTagMapping) DeepCopy() interface{} {
+	return OtelTagMapping{union: bytes.Clone(t.union)}
+}
+
+func (t OtelPropertyMapping) DeepCopy() interface{} {
+	return OtelPropertyMapping{union: bytes.Clone(t.union)}
 }

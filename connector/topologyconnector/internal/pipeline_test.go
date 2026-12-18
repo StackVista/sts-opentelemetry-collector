@@ -129,10 +129,7 @@ func TestPipeline_ConvertSpanToTopologyStreamMessage(t *testing.T) {
 								{Expression: `resource.attributes["k8s.pod.name"]`},
 							},
 							Tags: &[]settingsproto.OtelTagMapping{
-								{
-									Source: anyExpr(`resource.attributes["host.name"]`),
-									Target: "host",
-								},
+								settingsproto.NewValueTagMapping(anyExpr(`resource.attributes["host.name"]`), "host"),
 							},
 						},
 						Optional: &settingsproto.OtelComponentMappingFieldMapping{
@@ -140,19 +137,10 @@ func TestPipeline_ConvertSpanToTopologyStreamMessage(t *testing.T) {
 								{Expression: `"urn:process:" + resource.attributes["process.pid"]`},
 							},
 							Tags: &[]settingsproto.OtelTagMapping{
-								{
-									Source: anyExpr(`scope.attributes["otel.scope.name"]`),
-									Target: "instrumentation-lib",
-								},
-								{
-									Source: anyExpr(`scope.attributes["otel.scope.version"]`),
-									Target: "instrumentation-Version",
-								},
-								{
-									// this attribute doesn't exist expr the span but it is Optional tag so it ignored by mapping
-									Source: anyExpr(`scope.attributes["otel.scope.provider"]`),
-									Target: "instrumentation-provider",
-								},
+								settingsproto.NewValueTagMapping(anyExpr(`scope.attributes["otel.scope.name"]`), "instrumentation-lib"),
+								settingsproto.NewValueTagMapping(anyExpr(`scope.attributes["otel.scope.version"]`), "instrumentation-Version"),
+								// this attribute doesn't exist expr the span but it is Optional tag so it ignored by mapping
+								settingsproto.NewValueTagMapping(anyExpr(`scope.attributes["otel.scope.provider"]`), "instrumentation-provider"),
 							},
 						},
 					},
@@ -273,10 +261,7 @@ func TestPipeline_ConvertSpanToTopologyStreamMessage(t *testing.T) {
 								{Expression: `resource.attributes["k8s.pod.name"]`},
 							},
 							Tags: &[]settingsproto.OtelTagMapping{
-								{
-									Source: anyExpr(`resource.attributes["host.name"]`),
-									Target: "host",
-								},
+								settingsproto.NewValueTagMapping(anyExpr(`resource.attributes["host.name"]`), "host"),
 							},
 						},
 						Optional: &settingsproto.OtelComponentMappingFieldMapping{
@@ -284,18 +269,9 @@ func TestPipeline_ConvertSpanToTopologyStreamMessage(t *testing.T) {
 								{Expression: `resource.attributes["service.instance.id"]`},
 							},
 							Tags: &[]settingsproto.OtelTagMapping{
-								{
-									Source: anyExpr(`scope.attributes["otel.scope.name"]`),
-									Target: "instrumentation-lib",
-								},
-								{
-									Source: anyExpr(`scope.attributes["otel.scope.version"]`),
-									Target: "instrumentation-Version",
-								},
-								{
-									Source: anyExpr(`scope.attributes["otel.scope.provider"]`),
-									Target: "instrumentation-provider",
-								},
+								settingsproto.NewValueTagMapping(anyExpr(`scope.attributes["otel.scope.name"]`), "instrumentation-lib"),
+								settingsproto.NewValueTagMapping(anyExpr(`scope.attributes["otel.scope.version"]`), "instrumentation-Version"),
+								settingsproto.NewValueTagMapping(anyExpr(`scope.attributes["otel.scope.provider"]`), "instrumentation-provider"),
 							},
 						},
 					},
@@ -356,10 +332,7 @@ func TestPipeline_ConvertSpanToTopologyStreamMessage(t *testing.T) {
 								{Expression: `resource.attributes["k8s.pod.name"]`},
 							},
 							Tags: &[]settingsproto.OtelTagMapping{
-								{
-									Source: anyExpr(`resource.attributes["host.name"]`),
-									Target: "host",
-								},
+								settingsproto.NewValueTagMapping(anyExpr(`resource.attributes["host.name"]`), "host"),
 							},
 						},
 						Optional: &settingsproto.OtelComponentMappingFieldMapping{
@@ -367,19 +340,10 @@ func TestPipeline_ConvertSpanToTopologyStreamMessage(t *testing.T) {
 								{Expression: `resource.attributes["service.instance.id"]`},
 							},
 							Tags: &[]settingsproto.OtelTagMapping{
-								{
-									Source: anyExpr(`scope.attributes["otel.scope.name"]`),
-									Target: "instrumentation-lib",
-								},
-								{
-									Source: anyExpr(`scope.attributes["otel.scope.version"]`),
-									Target: "instrumentation-Version",
-								},
-								{
-									// this attribute doesn't exist, but it is an Optional tag, so it is ignored by mapping
-									Source: anyExpr(`scope.attributes["otel.scope.provider"]`),
-									Target: "instrumentation-provider",
-								},
+								settingsproto.NewValueTagMapping(anyExpr(`scope.attributes["otel.scope.name"]`), "instrumentation-lib"),
+								settingsproto.NewValueTagMapping(anyExpr(`scope.attributes["otel.scope.version"]`), "instrumentation-Version"),
+								// this attribute doesn't exist, but it is an Optional tag, so it is ignored by mapping
+								settingsproto.NewValueTagMapping(anyExpr(`scope.attributes["otel.scope.provider"]`), "instrumentation-provider"),
 							},
 						},
 					},
@@ -483,14 +447,8 @@ func TestPipeline_ConvertSpanToTopologyStreamMessage(t *testing.T) {
 								{Expression: `resource.attributes["k8s.pod.name"]`},
 							},
 							Tags: &[]settingsproto.OtelTagMapping{
-								{
-									Source: anyExpr(`resource.attributes["host.name"]`),
-									Target: "host",
-								},
-								{
-									Source: anyExpr(`vars.arguments[0]`),
-									Target: "main_command",
-								},
+								settingsproto.NewValueTagMapping(anyExpr(`resource.attributes["host.name"]`), "host"),
+								settingsproto.NewValueTagMapping(anyExpr(`vars.arguments[0]`), "main_command"),
 							},
 						},
 					},
@@ -543,7 +501,7 @@ func TestPipeline_ConvertSpanToTopologyStreamMessage(t *testing.T) {
 		},
 	}
 
-	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second), makeMeteredCacheSettings(100, 30*time.Second))
+	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -584,7 +542,7 @@ func TestPipeline_ConvertSpanToTopologyStreamMessage(t *testing.T) {
 		}
 		eval, _ := NewCELEvaluator(ctx, makeMeteredCacheSettings(100, 30*time.Second))
 		deduplicator := NewNoopDeduplicator()
-		mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second), makeMeteredCacheSettings(100, 30*time.Second))
+		mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
 		result := ConvertSpanToTopologyStreamMessage(
 			ctx,
 			zaptest.NewLogger(t),
@@ -666,7 +624,7 @@ func TestPipeline_ConvertSpanToTopologyStreamMessage(t *testing.T) {
 		}
 		eval, _ := NewCELEvaluator(ctx, makeMeteredCacheSettings(100, 30*time.Second))
 		deduplicator := NewNoopDeduplicator()
-		mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second), makeMeteredCacheSettings(100, 30*time.Second))
+		mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
 		result := ConvertSpanToTopologyStreamMessage(
 			ctx,
 			zaptest.NewLogger(t),
@@ -816,10 +774,7 @@ func TestPipeline_ConvertMetricsToTopologyStreamMessage_MultipleComponents(t *te
 				TypeName:   strExpr(`'api-route'`),
 				Required: &settingsproto.OtelComponentMappingFieldMapping{
 					Tags: &[]settingsproto.OtelTagMapping{
-						{
-							Source: anyExpr(`datapoint.attributes["http.method"]`),
-							Target: "http_method",
-						},
+						settingsproto.NewValueTagMapping(anyExpr(`datapoint.attributes["http.method"]`), "http_method"),
 					},
 				},
 			},
@@ -864,7 +819,7 @@ func TestPipeline_ConvertMetricsToTopologyStreamMessage_MultipleComponents(t *te
 		},
 	}
 
-	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second), makeMeteredCacheSettings(100, 30*time.Second))
+	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
 	ctx := context.Background()
 	metricsReporter := &noopMetrics{}
 	eval, _ := NewCELEvaluator(ctx, makeMeteredCacheSettings(100, 30*time.Second))
@@ -1120,7 +1075,7 @@ func TestPipeline_ConvertMetricsToTopologyStreamMessage(t *testing.T) {
 	}
 
 	unifyMessages(t, &expected)
-	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second), makeMeteredCacheSettings(100, 30*time.Second))
+	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -1188,7 +1143,7 @@ func TestPipeline_ConvertLogToTopologyStreamMessage_DeleteComponent(t *testing.T
 
 	eval, _ := NewCELEvaluator(ctx, makeMeteredCacheSettings(100, 30*time.Second))
 	deduplicator := NewNoopDeduplicator()
-	mapper := NewMapper(ctx, makeMeteredCacheSettings(100, 30*time.Second), makeMeteredCacheSettings(100, 30*time.Second))
+	mapper := NewMapper(ctx, makeMeteredCacheSettings(100, 30*time.Second))
 	metricsReporter := &noopMetrics{}
 
 	result := ConvertLogToTopologyStreamMessage(
@@ -1254,7 +1209,7 @@ func TestPipeline_ConvertLogToTopologyStreamMessage_DeleteRelation(t *testing.T)
 
 	eval, _ := NewCELEvaluator(ctx, makeMeteredCacheSettings(100, 30*time.Second))
 	deduplicator := NewNoopDeduplicator()
-	mapper := NewMapper(ctx, makeMeteredCacheSettings(100, 30*time.Second), makeMeteredCacheSettings(100, 30*time.Second))
+	mapper := NewMapper(ctx, makeMeteredCacheSettings(100, 30*time.Second))
 	metricsReporter := &noopMetrics{}
 
 	result := ConvertLogToTopologyStreamMessage(
@@ -1329,7 +1284,7 @@ func TestPipeline_ConvertLogToTopologyStreamMessage_DeleteComponent_SkipsUnrefer
 
 	eval, _ := NewCELEvaluator(ctx, makeMeteredCacheSettings(100, 30*time.Second))
 	deduplicator := NewNoopDeduplicator()
-	mapper := NewMapper(ctx, makeMeteredCacheSettings(100, 30*time.Second), makeMeteredCacheSettings(100, 30*time.Second))
+	mapper := NewMapper(ctx, makeMeteredCacheSettings(100, 30*time.Second))
 	metricsReporter := &noopMetrics{}
 
 	result := ConvertLogToTopologyStreamMessage(
@@ -1398,7 +1353,7 @@ func TestPipeline_ConvertLogToTopologyStreamMessage_DeleteComponent_ReferencedVa
 
 	eval, _ := NewCELEvaluator(ctx, makeMeteredCacheSettings(100, 30*time.Second))
 	deduplicator := NewNoopDeduplicator()
-	mapper := NewMapper(ctx, makeMeteredCacheSettings(100, 30*time.Second), makeMeteredCacheSettings(100, 30*time.Second))
+	mapper := NewMapper(ctx, makeMeteredCacheSettings(100, 30*time.Second))
 	metricsReporter := &noopMetrics{}
 
 	result := ConvertLogToTopologyStreamMessage(
@@ -1532,7 +1487,7 @@ func TestPipeline_Deduplication(t *testing.T) {
 		&MockExpressionRefManager{exprRefSummaries},
 	)
 
-	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second), makeMeteredCacheSettings(100, 30*time.Second))
+	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
 	eval, _ := NewCELEvaluator(ctx, makeMeteredCacheSettings(100, 30*time.Second))
 
 	buildMetrics := func() pmetric.Metrics {

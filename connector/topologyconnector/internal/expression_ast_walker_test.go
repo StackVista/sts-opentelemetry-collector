@@ -41,6 +41,30 @@ func TestStringExpressionAstWalker_Walk(t *testing.T) {
 				{Root: "span", Path: []string{"attributes", "http.status_code"}},
 			},
 		},
+		{
+			name: "computed attribute key references the whole attribute map",
+			expr: `resource.attributes[resource.attributes["key"]]`,
+			wantRefs: []internal.Reference{
+				{Root: "resource", Path: []string{"attributes", "key"}},
+				{Root: "resource", Path: []string{"attributes"}},
+			},
+		},
+		{
+			name: "literal key below a computed key does not narrow the reference",
+			expr: `resource.attributes[vars.key]["sub"]`,
+			wantRefs: []internal.Reference{
+				{Root: "vars", Path: []string{"key"}},
+				{Root: "resource", Path: []string{"attributes"}},
+			},
+		},
+		{
+			name: "computed key into the log body references the body",
+			expr: `log.body[vars.key]`,
+			wantRefs: []internal.Reference{
+				{Root: "vars", Path: []string{"key"}},
+				{Root: "log", Path: []string{"body"}},
+			},
+		},
 	}
 
 	eval := newTestEvaluator(t)

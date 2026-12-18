@@ -152,12 +152,15 @@ func isStreamDataPayload(m *topostreamv1.TopologyStreamMessage) bool {
 // addEvent adds a new event to the scope log. The event contains the body with serialized
 // TopologyStreamMessage and an attribute with the serialized TopologyStreamMessageKey.
 func addEvent(scopeLog *plog.ScopeLogs, mwk internal.MessageWithKey) error {
-	msgAsBytes, err := proto.Marshal(mwk.Message)
+	// Topology sync digests the serialized component to detect changes, so map fields (properties and
+	// the Struct fields of configuration/status) must serialize in a stable order.
+	deterministicMarshal := proto.MarshalOptions{Deterministic: true}
+	msgAsBytes, err := deterministicMarshal.Marshal(mwk.Message)
 	if err != nil {
 		return fmt.Errorf("marshal message: %w", err)
 	}
 
-	keyAsBytes, err := proto.Marshal(mwk.Key)
+	keyAsBytes, err := deterministicMarshal.Marshal(mwk.Key)
 	if err != nil {
 		return fmt.Errorf("marshal key: %w", err)
 	}

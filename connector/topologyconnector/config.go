@@ -17,10 +17,11 @@ const (
 
 // Config defines the configuration options for topologyconnector.
 type Config struct {
-	ExpressionCache  CacheSettings         `mapstructure:"expression_cache"`
-	TagRegexCache    CacheSettings         `mapstructure:"tag_regex_cache"`
-	TagTemplateCache CacheSettings         `mapstructure:"tag_template_cache"`
-	Deduplication    DeduplicationSettings `mapstructure:"deduplication"`
+	ExpressionCache CacheSettings         `mapstructure:"expression_cache"`
+	TagRegexCache   CacheSettings         `mapstructure:"tag_regex_cache"`
+	Deduplication   DeduplicationSettings `mapstructure:"deduplication"`
+	// Deprecated: unused; still accepted so existing configurations load.
+	TagTemplateCache CacheSettings `mapstructure:"tag_template_cache"`
 }
 
 type CacheSettings struct {

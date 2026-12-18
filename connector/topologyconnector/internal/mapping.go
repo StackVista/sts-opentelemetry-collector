@@ -6,29 +6,34 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/google/cel-go/common/types"
+	"github.com/google/cel-go/common/types/ref"
 	topostreamv1 "github.com/stackvista/sts-opentelemetry-collector/connector/topologyconnector/generated/topostream/topo_stream.v1"
 	"github.com/stackvista/sts-opentelemetry-collector/connector/topologyconnector/metrics"
 	"github.com/stackvista/sts-opentelemetry-collector/extension/settingsproviderextension/generated/settingsproto"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
-var placeholderRegex = regexp.MustCompile(`\$\{(\d+)\}`)
-
 type Mapper struct {
-	regexCache    *metrics.MeteredCache[string, *regexp.Regexp]
-	templateCache *metrics.MeteredCache[string, string]
+	regexCache *metrics.MeteredCache[string, *regexp.Regexp]
+	// Decoded tag and property mappings, keyed by their JSON, so that the hot path does not decode the mapping unions.
+	keyValueMappingCache *metrics.MeteredCache[string, KeyValueMapping]
 }
 
-func NewMapper(
-	ctx context.Context,
-	tagRegexCacheSettings, tagTemplateCacheSettings metrics.MeteredCacheSettings,
-) *Mapper {
+// matchWholeKey stands in for an absent keyPattern, so that ${0} in a targetTemplate is the whole key.
+var matchWholeKey = regexp.MustCompile(`(?s)^.*$`)
+
+func NewMapper(ctx context.Context, tagRegexCacheSettings metrics.MeteredCacheSettings) *Mapper {
+	mappingCacheSettings := metrics.MeteredCacheSettings{
+		Size: tagRegexCacheSettings.Size,
+		TTL:  tagRegexCacheSettings.TTL,
+	}
 	return &Mapper{
-		regexCache:    metrics.NewCache[string, *regexp.Regexp](ctx, tagRegexCacheSettings, nil),
-		templateCache: metrics.NewCache[string, string](ctx, tagTemplateCacheSettings, nil),
+		regexCache:           metrics.NewCache[string, *regexp.Regexp](ctx, tagRegexCacheSettings, nil),
+		keyValueMappingCache: metrics.NewCache[string, KeyValueMapping](ctx, mappingCacheSettings, nil),
 	}
 }
 
@@ -79,25 +84,32 @@ func (me *Mapper) MapComponent(
 	}
 
 	tags := make(map[string]string)
-	processTags := func(tagMappings *[]settingsproto.OtelTagMapping, optional bool) {
-		if tagMappings == nil {
-			return
-		}
-		resolved, errs := me.ResolveTagMappings(*tagMappings, expressionEvaluator, expressionEvalCtx)
+	properties := make(map[string]string)
+	mergeResolved := func(into map[string]string, field string, optional bool, resolved map[string]string, errs []error) {
 		for k, v := range resolved {
-			tags[k] = v
+			into[k] = v
 		}
 		for _, err := range errs {
-			errsToReturn = joinError(errsToReturn, err, "tags", optional)
+			errsToReturn = joinError(errsToReturn, err, field, optional)
+		}
+	}
+	processFieldMapping := func(fieldMapping *settingsproto.OtelComponentMappingFieldMapping, optional bool) {
+		if fieldMapping == nil {
+			return
+		}
+		if fieldMapping.Tags != nil {
+			resolved, errs := me.ResolveTagMappings(*fieldMapping.Tags, expressionEvaluator, expressionEvalCtx)
+			mergeResolved(tags, "tags", optional, resolved, errs)
+		}
+		if fieldMapping.Properties != nil {
+			resolved, errs := me.ResolvePropertyMappings(*fieldMapping.Properties, expressionEvaluator, expressionEvalCtx)
+			mergeResolved(properties, "properties", optional, resolved, errs)
 		}
 	}
 
-	if mapping.Output.Optional != nil {
-		processTags(mapping.Output.Optional.Tags, true)
-	}
-	if mapping.Output.Required != nil {
-		processTags(mapping.Output.Required.Tags, false)
-	}
+	// Required is processed last so its values win over optional ones for the same key.
+	processFieldMapping(mapping.Output.Optional, true)
+	processFieldMapping(mapping.Output.Required, false)
 
 	var tagsList []string
 	if len(tags) > 0 {
@@ -105,6 +117,8 @@ func (me *Mapper) MapComponent(
 		for key, value := range tags {
 			tagsList = append(tagsList, key+":"+value)
 		}
+		// Topology sync digests the serialized component, so the order must be stable.
+		sort.Strings(tagsList)
 	}
 
 	var resourceDefinition *structpb.Struct
@@ -151,6 +165,9 @@ func (me *Mapper) MapComponent(
 		StatusData:         statusData,
 		Tags:               tagsList,
 	}
+	if len(properties) > 0 {
+		result.Properties = properties
+	}
 	if len(errsToReturn) > 0 {
 		return nil, errsToReturn
 	}
@@ -162,87 +179,143 @@ func (me *Mapper) ResolveTagMappings(
 	evaluator ExpressionEvaluator,
 	evalCtx *ExpressionEvalContext,
 ) (map[string]string, []error) {
-	tags := make(map[string]string)
+	decoded := make([]keyValueMappingOrError, len(mappings))
+	for i, m := range mappings {
+		decoded[i].mapping, decoded[i].err = me.decodeCached(m)
+	}
+	return me.resolveKeyValueMappings("OtelTagMapping", decoded, evaluator, evalCtx)
+}
+
+func (me *Mapper) ResolvePropertyMappings(
+	mappings []settingsproto.OtelPropertyMapping,
+	evaluator ExpressionEvaluator,
+	evalCtx *ExpressionEvalContext,
+) (map[string]string, []error) {
+	decoded := make([]keyValueMappingOrError, len(mappings))
+	for i, m := range mappings {
+		decoded[i].mapping, decoded[i].err = me.decodeCached(m)
+	}
+	return me.resolveKeyValueMappings("OtelPropertyMapping", decoded, evaluator, evalCtx)
+}
+
+type keyValueMappingOrError struct {
+	mapping KeyValueMapping
+	err     error
+}
+
+func (me *Mapper) decodeCached(m keyValueMappingUnion) (KeyValueMapping, error) {
+	raw, err := m.MarshalJSON()
+	if err != nil {
+		return KeyValueMapping{}, err
+	}
+	if decoded, ok := me.keyValueMappingCache.Get(string(raw)); ok {
+		return decoded, nil
+	}
+	decoded, err := decodeKeyValueMapping(m)
+	if err != nil {
+		return KeyValueMapping{}, err
+	}
+	me.keyValueMappingCache.Add(string(raw), decoded)
+	return decoded, nil
+}
+
+// resolveKeyValueMappings evaluates tag and property mappings; kind names the mapping type in errors.
+func (me *Mapper) resolveKeyValueMappings(
+	kind string,
+	mappings []keyValueMappingOrError,
+	evaluator ExpressionEvaluator,
+	evalCtx *ExpressionEvalContext,
+) (map[string]string, []error) {
+	result := make(map[string]string)
 	var errs []error
 
-	for _, m := range mappings {
-		if m.Pattern == nil {
-			// no regex pattern assumes standard string expr evaluation
-			val, err := evaluator.EvalStringExpression(
-				settingsproto.OtelStringExpression{Expression: m.Source.Expression}, evalCtx,
-			)
+	for _, decoded := range mappings {
+		if decoded.err != nil {
+			errs = append(errs, fmt.Errorf("invalid %s: %w", kind, decoded.err))
+			continue
+		}
+		m := decoded.mapping
+		if !m.Entries {
+			val, err := evaluator.EvalAnyExpression(m.Source, evalCtx)
 			if err != nil {
 				errs = append(errs,
-					newCelEvaluationError("failed to evaluate OtelTagMapping source %q: %v", m.Source.Expression, err))
+					newCelEvaluationError("failed to evaluate %s source %q: %v", kind, m.Source.Expression, err))
 				continue
 			}
-			tags[m.Target] = val
+			// Same conversion as for entries, so both variants accept the same value types.
+			strVal, stringifyErr := stringifyTagValue(val)
+			if stringifyErr != nil {
+				errs = append(errs,
+					newCelEvaluationError("%s source %q is not a string: %v", kind, m.Source.Expression, stringifyErr))
+				continue
+			}
+			result[m.Target] = strVal
 			continue
 		}
 
-		// regex-based mapping requires map evaluation
 		resolvedMap, err := evaluator.EvalMapExpression(m.Source, evalCtx)
 		if err != nil {
 			errs = append(errs,
-				newCelEvaluationError("failed to evaluate OtelTagMapping source %q: %v", m.Source.Expression, err))
+				newCelEvaluationError("failed to evaluate %s source %q: %v", kind, m.Source.Expression, err))
 			continue
 		}
 
-		re, ok := me.regexCache.Get(*m.Pattern)
-		if !ok {
-			re, err = regexp.Compile(*m.Pattern)
-			if err != nil {
-				errs = append(errs, fmt.Errorf("invalid OtelTagMapping regex pattern %q: %w", *m.Pattern, err))
-				continue
+		re := matchWholeKey
+		if m.KeyPattern != nil {
+			var ok bool
+			re, ok = me.regexCache.Get(*m.KeyPattern)
+			if !ok {
+				re, err = regexp.Compile(*m.KeyPattern)
+				if err != nil {
+					errs = append(errs, fmt.Errorf("invalid %s regex pattern %q: %w", kind, *m.KeyPattern, err))
+					continue
+				}
+				me.regexCache.Add(*m.KeyPattern, re)
 			}
-			me.regexCache.Add(*m.Pattern, re)
 		}
 
-		// Convert the target template to the format expected by ExpandString ("$1")
-		// and cache it for reuse.
-		expandTemplate, ok := me.templateCache.Get(m.Target)
-		if !ok {
-			expandTemplate = placeholderRegex.ReplaceAllStringFunc(m.Target, func(s string) string {
-				// s is the matched string, e.g., "${1}"
-				// we need to extract the "1" and return "$1"
-				return "$" + s[2:len(s)-1]
-			})
-			me.templateCache.Add(m.Target, expandTemplate)
+		// Sorted so that when several source keys map to the same target, the same one wins every time.
+		sourceKeys := make([]string, 0, len(resolvedMap))
+		for key := range resolvedMap {
+			sourceKeys = append(sourceKeys, key)
 		}
+		sort.Strings(sourceKeys)
 
-		for key, value := range resolvedMap {
-			strVal, stringifyErr := stringifyTagValue(value)
-			if stringifyErr != nil {
-				errs = append(
-					errs,
-					newCelEvaluationError(
-						"value for key %q in OtelTagMapping source %q is not a string: %v",
-						key, m.Source.Expression, stringifyErr,
-					),
-				)
-				continue
-			}
-
+		for _, key := range sourceKeys {
 			// Use FindStringSubmatchIndex to avoid allocating strings for matches.
 			matchIndexes := re.FindStringSubmatchIndex(key)
 			if len(matchIndexes) == 0 {
 				continue
 			}
 
-			// Use ExpandString for an efficient, allocation-optimized substitution.
-			targetKeyBytes := re.ExpandString(nil, expandTemplate, key, matchIndexes)
-			targetKey := string(targetKeyBytes)
-
-			// Preserve existing (explicit) keys
-			if _, exists := tags[targetKey]; exists {
+			strVal, stringifyErr := stringifyTagValue(resolvedMap[key])
+			if stringifyErr != nil {
+				errs = append(
+					errs,
+					newCelEvaluationError(
+						"value for key %q in %s source %q is not a string: %v",
+						key, kind, m.Source.Expression, stringifyErr,
+					),
+				)
 				continue
 			}
 
-			tags[targetKey] = strVal
+			targetKey := key
+			if m.TargetTemplate != nil {
+				// ExpandString accepts the "${1}" placeholders of the template as-is.
+				targetKey = string(re.ExpandString(nil, *m.TargetTemplate, key, matchIndexes))
+			}
+
+			// Preserve existing (explicit) keys
+			if _, exists := result[targetKey]; exists {
+				continue
+			}
+
+			result[targetKey] = strVal
 		}
 	}
 
-	return tags, errs
+	return result, errs
 }
 
 // MapRelation creates and returns a TopologyStreamRelation based on the provided
@@ -310,8 +383,46 @@ func toStructValue(val interface{}) *structpb.Struct {
 	return result
 }
 
-func stringifyTagValue(value interface{}) (string, error) {
+// toNativeValue unwraps CEL values, such as lists and maps built in an expression, into Go values.
+func toNativeValue(value interface{}) interface{} {
 	switch v := value.(type) {
+	case ref.Val:
+		inner := v.Value()
+		if _, stillVal := inner.(ref.Val); stillVal {
+			return inner
+		}
+		return toNativeValue(inner)
+	case []ref.Val:
+		out := make([]interface{}, len(v))
+		for i, elem := range v {
+			out[i] = toNativeValue(elem)
+		}
+		return out
+	case []interface{}:
+		out := make([]interface{}, len(v))
+		for i, elem := range v {
+			out[i] = toNativeValue(elem)
+		}
+		return out
+	case map[ref.Val]ref.Val:
+		out := make(map[string]interface{}, len(v))
+		for key, elem := range v {
+			out[fmt.Sprint(toNativeValue(key))] = toNativeValue(elem)
+		}
+		return out
+	case map[string]interface{}:
+		out := make(map[string]interface{}, len(v))
+		for key, elem := range v {
+			out[key] = toNativeValue(elem)
+		}
+		return out
+	default:
+		return value
+	}
+}
+
+func stringifyTagValue(value interface{}) (string, error) {
+	switch v := toNativeValue(value).(type) {
 	case string:
 		return v, nil
 	case fmt.Stringer:
