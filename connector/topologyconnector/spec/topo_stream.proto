@@ -150,17 +150,6 @@ message TopologyStreamRepeatElementsData {
   double specificity = 7;
 }
 
-// Complete outgoing relationship set, scoped by datasource, publisher and source.
-// Keep the entire set in one message and route by publisher + source, not relation ID.
-message TopologyStreamReplaceRelationsData {
-  int64 expiry_interval_ms = 1;
-  string publisher = 2;
-  string source_identifier = 3;
-  // Empty clears the set. Invalid or incomplete sets must not be published.
-  repeated TopologyStreamRelation relations = 4;
-}
-
-
 // Complete membership for one mapping/publisher/set. Empty membership clears the set.
 // Each contribution ID must be scoped to this set; component identifiers remain global.
 message TopologyStreamReplaceTopologySetData {
@@ -184,6 +173,9 @@ so we get the property that all messages for a datasource:shardId land in the sa
 needed as the SyncService is tolerant to for example keeping in hold relations in the meantime that the components are observed.
 */
 message TopologyStreamMessage {
+  reserved 6;
+  reserved "topology_stream_replace_relations_data";
+
   // Timestamp when the agent collected the data, Helpful to calculate pipeline latencies
   int64 collection_timestamp = 1;
 
@@ -196,7 +188,6 @@ message TopologyStreamMessage {
     TopologyStreamSnapshotData topology_stream_snapshot_data = 3;
     TopologyStreamRepeatElementsData topology_stream_repeat_elements_data = 4;
     TopologyStreamRemove topology_stream_remove = 5;
-    TopologyStreamReplaceRelationsData topology_stream_replace_relations_data = 6;
     TopologyStreamReplaceTopologySetData topology_stream_replace_topology_set_data = 7;
   }
 }

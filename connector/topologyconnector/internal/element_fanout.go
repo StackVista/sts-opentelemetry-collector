@@ -52,6 +52,9 @@ func (v *MappingContext[T]) handleComponentBatch(
 	for index, item := range contexts {
 		if deleting {
 			id, err := v.BaseCtx.Evaluator.EvalStringExpression(mapping.Output.Identifier, item)
+			if err == nil {
+				err = validateIncrementalID(id)
+			}
 			if err == nil && id == "" {
 				err = errors.New("identifier must not be empty")
 			}
@@ -64,6 +67,10 @@ func (v *MappingContext[T]) handleComponentBatch(
 			component, errors := v.BaseCtx.Mapper.MapComponent(&mapping, v.BaseCtx.Evaluator, item)
 			if len(errors) > 0 {
 				errs = append(errs, fmt.Errorf("iterateOver item %d: %v", index, errors))
+				continue
+			}
+			if err := validateIncrementalID(component.ExternalId); err != nil {
+				errs = append(errs, err)
 				continue
 			}
 			messages = append(messages, *OutputToMessageWithKey(

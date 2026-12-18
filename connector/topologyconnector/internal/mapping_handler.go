@@ -200,16 +200,15 @@ func (v *MappingContext[T]) ExecuteMapping(
 	}
 	switch action {
 	case ActionReplace:
-		switch mapping := any(v.Mapping).(type) {
-		case settingsproto.OtelRelationMapping:
-			v.handleRelationReplace(ctx, evalCtx, mapping)
-		default:
-			errs := []error{fmt.Errorf("REPLACE is only supported for relation mappings")}
-			*v.BaseCtx.Results = append(
-				*v.BaseCtx.Results, *ErrorsToMessageWithKey(&errs, v.Mapping, v.effectiveCollectionTimestamp(evalCtx)),
-			)
-			v.BaseCtx.MetricsRecorder.IncMappingErrors(ctx, 1, settingsproto.SettingTypeOtelComponentMapping, v.BaseCtx.Signal)
+		errs := []error{fmt.Errorf("REPLACE requires setId")}
+		*v.BaseCtx.Results = append(
+			*v.BaseCtx.Results, *ErrorsToMessageWithKey(&errs, v.Mapping, v.effectiveCollectionTimestamp(evalCtx)),
+		)
+		kind := settingsproto.SettingTypeOtelRelationMapping
+		if _, ok := any(v.Mapping).(settingsproto.OtelComponentMapping); ok {
+			kind = settingsproto.SettingTypeOtelComponentMapping
 		}
+		v.BaseCtx.MetricsRecorder.IncMappingErrors(ctx, 1, kind, v.BaseCtx.Signal)
 	case ActionCreate:
 		// Perform pre-mapping deduplication for CREATE
 		send := v.BaseCtx.Deduplicator.ShouldSend(
@@ -275,6 +274,9 @@ func (v *MappingContext[T]) handleComponentDelete(
 	evalCtxWithVars := evalCtx.CloneWithVariables(evaluatedVars)
 
 	externalID, err := v.BaseCtx.Evaluator.EvalStringExpression(mapping.Output.Identifier, evalCtxWithVars)
+	if err == nil {
+		err = validateIncrementalID(externalID)
+	}
 	if err != nil {
 		errs := []error{err}
 		*v.BaseCtx.Results = append(
@@ -331,6 +333,12 @@ func (v *MappingContext[T]) handleRelationDelete(
 	}
 
 	externalID := sourceID + "-" + targetID
+	if err := validateIncrementalID(externalID); err != nil {
+		errs := []error{err}
+		*v.BaseCtx.Results = append(*v.BaseCtx.Results, *ErrorsToMessageWithKey(&errs, mapping, collectionTimestamp))
+		v.BaseCtx.MetricsRecorder.IncMappingErrors(ctx, 1, settingsproto.SettingTypeOtelRelationMapping, v.BaseCtx.Signal)
+		return
+	}
 	*v.BaseCtx.Results = append(
 		*v.BaseCtx.Results,
 		*RelationDeleteToMessageWithKey(externalID, mapping, collectionTimestamp),
@@ -424,6 +432,9 @@ func convertToComponent(
 	if len(err) > 0 {
 		return nil, err
 	}
+	if err := validateIncrementalID(component.ExternalId); err != nil {
+		return nil, []error{err}
+	}
 	return component, nil
 }
 
@@ -443,6 +454,9 @@ func convertToRelation(
 	relation, err := mapper.MapRelation(mapping, expressionEvaluator, evalContextWithVars)
 	if len(err) > 0 {
 		return nil, err
+	}
+	if err := validateIncrementalID(relation.ExternalId); err != nil {
+		return nil, []error{err}
 	}
 	return relation, nil
 }

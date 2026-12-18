@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -94,6 +95,9 @@ func TestTopologySetsLogPipeline(t *testing.T) {
 				data := messages[0].Message.GetTopologyStreamReplaceTopologySetData()
 				require.NotNil(t, data)
 				require.Equal(t, "set-a", data.SetId)
+				if component {
+					require.Equal(t, 100.0, data.Specificity)
+				}
 				require.Len(t, appendMembers(data), tc.count)
 				if shard == "" {
 					shard = messages[0].Key.ShardId
@@ -113,7 +117,7 @@ func TestTopologySetsLogPipeline(t *testing.T) {
 				if dir := os.Getenv("ENTITY_TOPOLOGY_SET_WIRE_FIXTURE_DIR"); dir != "" {
 					wire, err := proto.Marshal(messages[0].Message)
 					require.NoError(t, err)
-					writeReplacementFixture(t, dir, name+"-"+tc.name, wire)
+					writeTopologySetFixture(t, dir, name+"-"+tc.name, wire)
 				}
 			}
 			other := runTopologySet(t, component, false, "set-b", items, 600)[0]
@@ -205,5 +209,71 @@ func TestEmptyTopologySetDoesNotEvaluateOutputVariables(t *testing.T) {
 		data := result[0].Message.GetTopologyStreamReplaceTopologySetData()
 		require.NotNil(t, data)
 		require.Empty(t, appendMembers(data))
+	}
+}
+
+//nolint:gosec // The interoperability runner explicitly supplies the fixture directory.
+func writeTopologySetFixture(t *testing.T, dir, name string, wire []byte) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, name+".pb"), wire, 0o600))
+}
+
+func TestReplaceRequiresExplicitSetIdentity(t *testing.T) {
+	for _, component := range []bool{false, true} {
+		result := runTopologySet(t, component, false, "set", []any{}, 100,
+			func(c *settingsproto.OtelComponentMapping, r *settingsproto.OtelRelationMapping) {
+				if c != nil {
+					c.SetId = nil
+				}
+				if r != nil {
+					r.SetId = nil
+				}
+			})
+		require.Len(t, result, 1)
+		require.Nil(t, result[0].Message.GetTopologyStreamReplaceTopologySetData())
+		require.Contains(t, result[0].Message.GetTopologyStreamRepeatElementsData().Errors[0].Message, "REPLACE requires setId")
+	}
+}
+
+func TestIncrementalMappingCannotUseTopologySetContributionIDs(t *testing.T) {
+	for _, component := range []bool{false, true} {
+		for _, iterating := range []bool{false, true} {
+			if !component && iterating {
+				continue
+			} // Iterated relations use a separate hashed namespace.
+			for _, deleting := range []bool{false, true} {
+				item := map[string]any{"id": topologySetMemberPrefix + "forged", "name": "Forged", "source": topologySetMemberPrefix + "forged", "target": "target", "type": "calls"}
+				result := runTopologySet(t, component, deleting, "set", []any{item}, 100,
+					func(c *settingsproto.OtelComponentMapping, r *settingsproto.OtelRelationMapping) {
+						action := ptr(strExpr("log.eventName == 'delete' ? 'DELETE' : 'CREATE'"))
+						if c != nil {
+							c.SetId = nil
+							c.Input.Resource.Scope.Log.Action = action
+							if !iterating {
+								c.IterateOver = nil
+								c.Output.Identifier = strExpr("log.attributes['members'][0]['id']")
+								c.Output.Name = strExpr("'Forged'")
+							}
+						}
+						if r != nil {
+							r.SetId = nil
+							r.IterateOver = nil
+							r.Input.Resource.Scope.Log.Action = action
+							r.Output.SourceId = strExpr("log.attributes['members'][0]['source']")
+							r.Output.TargetId = strExpr("'target'")
+							r.Output.TypeName = strExpr("'calls'")
+						}
+					})
+				require.Len(t, result, 1)
+				payload := result[0].Message.GetTopologyStreamRepeatElementsData()
+				require.NotEmpty(t, payload.Errors)
+				require.Contains(t, payload.Errors[0].Message, "reserved for topology-set")
+				require.Empty(t, payload.Components)
+				require.Empty(t, payload.Relations)
+				require.Empty(t, payload.DeleteComponentExternalIds)
+				require.Empty(t, payload.DeleteRelationExternalIds)
+			}
+		}
 	}
 }

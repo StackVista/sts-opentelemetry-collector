@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/google/cel-go/common/types"
@@ -14,6 +15,17 @@ import (
 	"github.com/stackvista/sts-opentelemetry-collector/extension/settingsproviderextension/generated/settingsproto"
 	"google.golang.org/protobuf/proto"
 )
+
+// Independent overlapping publishers need distinct identities before adoption.
+const topologySetPublisher = "demo-observer"
+const topologySetMemberPrefix = "urn:otel:topology-set:v1:"
+
+func validateIncrementalID(id string) error {
+	if strings.HasPrefix(id, topologySetMemberPrefix) {
+		return fmt.Errorf("external identifier prefix %q is reserved for topology-set contributions", topologySetMemberPrefix)
+	}
+	return nil
+}
 
 func topologySetConfig(mapping any) (*settingsproto.OtelStringExpression, *settingsproto.OtelAnyExpression) {
 	switch m := mapping.(type) {
@@ -89,9 +101,11 @@ func convertTopologySet(
 		return nil, []error{fmt.Errorf("setId requires REPLACE or DELETE")}
 	}
 	var variables *[]settingsproto.OtelVariableMapping
+	var specificity float64
 	switch m := mapping.(type) {
 	case settingsproto.OtelComponentMapping:
 		variables = m.Vars
+		specificity = m.GetSpecificity()
 	case settingsproto.OtelRelationMapping:
 		variables = m.Vars
 	}
@@ -111,7 +125,9 @@ func convertTopologySet(
 	if setID == "" {
 		return nil, []error{fmt.Errorf("setId must not be empty")}
 	}
-	data := &topostreamv1.TopologyStreamReplaceTopologySetData{Publisher: relationSetPublisher, SetId: setID}
+	data := &topostreamv1.TopologyStreamReplaceTopologySetData{
+		Publisher: topologySetPublisher, SetId: setID, Specificity: specificity,
+	}
 	// DELETE needs only set identity; deleted records need not contain members or output fields.
 	if action == ActionDelete {
 		return data, nil
@@ -139,7 +155,6 @@ func convertTopologySet(
 			sort.Strings(component.Identifiers)
 			component.ExternalId = topologySetMemberID(data.Publisher, setID, "component", component.ExternalId)
 			memberID = component.ExternalId
-			data.Specificity = m.Rank.Specificity
 			data.Components = append(data.Components, component)
 		case settingsproto.OtelRelationMapping:
 			relation, errors := mapper.MapRelation(&m, evaluator, itemCtx)
@@ -169,7 +184,7 @@ func convertTopologySet(
 func topologySetMemberID(publisher, setID, kind, id string) string {
 	encoded := fmt.Sprintf("%d:%s%d:%s%d:%s%s", len(publisher), publisher, len(setID), setID, len(kind), kind, id)
 	digest := sha256.Sum256([]byte(encoded))
-	return "urn:otel:topology-set:v1:" + hex.EncodeToString(digest[:])
+	return topologySetMemberPrefix + hex.EncodeToString(digest[:])
 }
 
 func iterateContexts(
