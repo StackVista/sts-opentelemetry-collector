@@ -29,7 +29,7 @@ exporters:
     path: ./exporter/stskafkaexporter
 
 receivers:
-  - gomod: go.opentelemetry.io/collector/receiver/otlpreceiver v0.166.0
+  - gomod: go.opentelemetry.io/collector/receiver/otlpreceiver v1.73.0
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/receiver/prometheusreceiver v0.166.0
   - gomod: github.com/stackvista/sts-opentelemetry-collector/receiver/k8sresourcereceiver v0.0.0
     path: ./receiver/k8sresourcereceiver
@@ -52,7 +52,7 @@ processors:
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/attributesprocessor v0.166.0
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/resourceprocessor v0.166.0
   - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/k8sattributesprocessor v1.5.0
-  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/transformprocessor v0.166.0
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/transformprocessor v1.6.0
   - gomod: github.com/stackvista/sts-opentelemetry-collector/processor/stsusageprocessor v0.0.0
     path: ./processor/stsusageprocessor
 
