@@ -158,8 +158,13 @@ func TestEvalStringExpression(t *testing.T) {
 			expected: "5",
 		},
 		{
-			name:        "not coerce boolean to string",
+			name:        "string type validation fails on boolean",
 			expr:        `true`,
+			errContains: "expected string type, got: bool, for expression 'true'",
+		},
+		{
+			name:        "not coerce dynamic boolean to string",
+			expr:        `span.attributes["sampled"]`,
 			errContains: "cannot convert 'bool' to 'string'",
 		},
 		{

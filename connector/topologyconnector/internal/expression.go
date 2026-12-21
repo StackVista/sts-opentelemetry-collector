@@ -417,7 +417,7 @@ func validateExpectedType(ast *cel.Ast, expectedType expressionType, expression 
 			if strings.HasSuffix(expression, "attributes") {
 				return fmt.Errorf("expected string type, got: map(string, dyn), for expression '%v'", expression)
 			}
-		case cel.StringKind, cel.IntKind, cel.UintKind, cel.DoubleKind, cel.BoolKind:
+		case cel.StringKind, cel.IntKind, cel.UintKind, cel.DoubleKind:
 			// acceptable types that can be stringified
 		default:
 			if outputKind != cel.StringKind {
