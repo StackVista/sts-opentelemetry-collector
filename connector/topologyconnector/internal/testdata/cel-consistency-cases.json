@@ -30,6 +30,9 @@
     { "kind": "string", "expression": "dyn(timestamp('2024-01-01T00:00:00Z'))", "error": "eval" },
     { "kind": "string", "expression": "dyn(duration('1h'))", "error": "eval" },
 
+    { "kind": "string", "expression": "'%s'.format(['a'])", "error": "check" },
+    { "kind": "string", "expression": "dyn('%s').format(['a'])", "error": "check" },
+
     { "kind": "map", "expression": "{}", "result": {} },
     { "kind": "map", "expression": "{'a': 1, 'b': 'two'}", "result": { "a": 1, "b": "two" } },
     { "kind": "map", "expression": "{'a': [1, 2]}", "result": { "a": [1, 2] } },
