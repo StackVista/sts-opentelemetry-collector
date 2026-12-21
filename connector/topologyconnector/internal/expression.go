@@ -479,8 +479,6 @@ func stringify(result interface{}) (string, error) {
 	switch v := result.(type) {
 	case string:
 		return v, nil
-	case fmt.Stringer:
-		return v.String(), nil
 	case int, int16, int32, uint64, int64, float32, float64:
 		return fmt.Sprint(v), nil
 	default:
@@ -497,7 +495,7 @@ func mapify(result interface{}) (map[string]any, error) {
 		for key, val := range v {
 			keyStr, keyErr := stringify(key.Value())
 			if keyErr != nil {
-				return nil, newCelEvaluationError("cannot convert key of type '%T' to string: %v: ", keyErr, key.Value())
+				return nil, newCelEvaluationError("cannot convert map key of type '%T' to string", key.Value())
 			}
 			m[keyStr] = val.Value()
 		}
