@@ -314,7 +314,7 @@ jobs:
       contents: read
     services:
       clickhouse:
-        image: registry.tooling.stackstate.io/quay/stackstate/clickhouse:26.8.61.11-so3
+        image: registry.tooling.stackstate.io/quay/stackstate/clickhouse:26.8.61.11-so4
         credentials:
           username: ${{ vars.REGISTRY_USER }}
           password: ${{ secrets.REGISTRY_PASSWORD }}
