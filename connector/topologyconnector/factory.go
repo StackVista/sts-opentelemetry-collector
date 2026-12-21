@@ -50,7 +50,6 @@ func (f *connectorFactory) initSharedState(
 		mapper := internal.NewMapper(
 			ctx,
 			connectorCfg.TagRegexCache.ToMetered("tag_regex_cache", telemetrySettings),
-			connectorCfg.TagTemplateCache.ToMetered("tag_template_cache", telemetrySettings),
 		)
 
 		expressionRefManager := NewExpressionRefManager(logger, evaluator)

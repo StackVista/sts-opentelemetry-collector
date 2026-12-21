@@ -79,7 +79,7 @@ func (w *ExpressionAstWalker) walk(expr ast.Expr, insideIndex bool) {
 		if !insideIndex {
 			// Record simple select references like vars.namespace.
 			// Do not record bare map objects like *.attributes (handled by index '@in' cases).
-			if root, path := extractRootAndPath(expr); root != "" && len(path) > 0 {
+			if root, path, _ := extractRootAndPath(expr); root != "" && len(path) > 0 {
 				w.addReference(Reference{Root: root, Path: path})
 			}
 		}
@@ -160,7 +160,10 @@ func (w *ExpressionAstWalker) walkEntry(entry ast.EntryExpr, insideIndex bool) {
 //	datapoint.attributes               -> ("datapoint", ["attributes"])
 //	resource.attributes["service.name"] -> ("resource", ["attributes", "service.name"])
 //	a.b.c                              -> ("a", ["b", "c"])
-func extractRootAndPath(expr ast.Expr) (string, []string) {
+//
+// computed is true when the chain contains an index with a non-literal key; the path then ends at the
+// container that key indexes into.
+func extractRootAndPath(expr ast.Expr) (string, []string, bool) {
 	path := make([]string, 0, 4)
 
 	for expr != nil {
@@ -177,7 +180,7 @@ func extractRootAndPath(expr ast.Expr) (string, []string) {
 			for i, j := 0, len(path)-1; i < j; i, j = i+1, j-1 {
 				path[i], path[j] = path[j], path[i]
 			}
-			return expr.AsIdent(), path
+			return expr.AsIdent(), path, false
 
 		case ast.CallKind:
 			call := expr.AsCall()
@@ -192,13 +195,13 @@ func extractRootAndPath(expr ast.Expr) (string, []string) {
 				expr = call.Target()
 				continue
 			}
-			return "", nil
+			return "", nil, false
 
 		default:
-			return "", nil
+			return "", nil, false
 		}
 	}
-	return "", nil
+	return "", nil, false
 }
 
 func (w *ExpressionAstWalker) walkBinaryOpCall(call ast.CallExpr) {
@@ -213,30 +216,42 @@ func (w *ExpressionAstWalker) walkBinaryOpCall(call ast.CallExpr) {
 	w.walk(keyExpr, false)
 
 	// Compute the concrete root and path from the target select chain
-	tRoot, tPath := extractRootAndPath(target)
-	if keyExpr.Kind() == ast.LiteralKind && tRoot != "" {
-		if lit, ok := keyExpr.AsLiteral().Value().(string); ok {
-			w.addReference(Reference{Root: tRoot, Path: append(tPath, lit)})
-		}
+	tRoot, tPath, computed := extractRootAndPath(target)
+	if tRoot == "" {
+		return
 	}
+	if lit, ok := stringLiteral(keyExpr); ok && !computed {
+		w.addReference(Reference{Root: tRoot, Path: append(tPath, lit)})
+		return
+	}
+	// A computed key can select any entry, so the whole container has to be hashed.
+	w.addReference(Reference{Root: tRoot, Path: tPath})
 }
 
-func extractPathFromBinaryOp(call ast.CallExpr) (string, []string) {
+func extractPathFromBinaryOp(call ast.CallExpr) (string, []string, bool) {
 	target, keyExpr := getTargetAndKeyExprForBinaryOp(call)
 
 	if target == nil || keyExpr == nil {
-		return "", nil
+		return "", nil, false
 	}
 
 	// Compute the concrete root and path from the target select chain
-	tRoot, tPath := extractRootAndPath(target)
-	if keyExpr.Kind() == ast.LiteralKind {
-		if s, ok := keyExpr.AsLiteral().Value().(string); ok {
-			tPath = append(tPath, s)
-		}
+	tRoot, tPath, computed := extractRootAndPath(target)
+	if computed {
+		return tRoot, tPath, true
 	}
+	if s, ok := stringLiteral(keyExpr); ok {
+		return tRoot, append(tPath, s), false
+	}
+	return tRoot, tPath, true
+}
 
-	return tRoot, tPath
+func stringLiteral(expr ast.Expr) (string, bool) {
+	if expr.Kind() != ast.LiteralKind {
+		return "", false
+	}
+	s, ok := expr.AsLiteral().Value().(string)
+	return s, ok
 }
 
 func getTargetAndKeyExprForBinaryOp(call ast.CallExpr) (ast.Expr, ast.Expr) {

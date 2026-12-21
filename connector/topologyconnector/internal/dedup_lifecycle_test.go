@@ -23,7 +23,7 @@ func TestPipeline_DeduplicationLifecycle(t *testing.T) {
 				ctx := t.Context()
 				eval, err := NewCELEvaluator(ctx, makeMeteredCacheSettings(100, time.Minute))
 				require.NoError(t, err)
-				mapper := NewMapper(ctx, makeMeteredCacheSettings(100, time.Minute), makeMeteredCacheSettings(100, time.Minute))
+				mapper := NewMapper(ctx, makeMeteredCacheSettings(100, time.Minute))
 				ref := &types.ExpressionRefSummary{
 					Log: types.EntityRefSummary{AllAttributes: true, FieldKeys: []string{"eventName"}},
 				}

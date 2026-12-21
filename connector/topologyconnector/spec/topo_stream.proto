@@ -24,11 +24,6 @@ message TopologyStreamComponent {
   reserved 5, 6, 7, 8, 9;
   reserved "type_identifier", "layer_name", "layer_identifier", "domain_name", "domain_identifier";
 
-  // currently the properties on the component dto. Helpful to access data when we are building overview, highlight pages
-  // We agree to start without displayProperties.
-  //map<string, string> displayProperties = 10;
-
-
   // Resource Definition. Configuration or Specification that yielded the component instance.
   // We have a `Show Configuration` button on the "Highlight pages" that gives you access to this info.
   google.protobuf.Struct resource_definition = 10;
@@ -41,6 +36,17 @@ message TopologyStreamComponent {
 
 
   repeated string tags = 12;
+
+
+  // Derived key/value data stored as the component's properties. Unlike tags, properties are not indexed and not
+  // searchable. They exist because:
+  //  - Overview pages and other bulk reads need values from resource_definition/status_data (for example restarts
+  //    or ready containers) without loading the full source data of every component.
+  //  - Monitor functions read per-component settings from properties (for example per-resource threshold overrides
+  //    under `<monitor>/overrides`). This keeps monitors independent of the format of the source data.
+  //  - Query templates use derived values, such as pod selectors built from a service's spec.selector.
+  // Values that are not useful as search criteria, such as metric-like counts, belong here rather than in tags.
+  map<string, string> properties = 13;
 
 
   // Do we want the `version` field?

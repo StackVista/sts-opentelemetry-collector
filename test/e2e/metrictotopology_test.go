@@ -100,10 +100,7 @@ func TestMetricToOtelTopology_UpdateComponentAndRelationMappings(t *testing.T) {
 	if serviceComponent.Output.Required.Tags == nil {
 		serviceComponent.Output.Required.Tags = &[]settingsproto.OtelTagMapping{}
 	}
-	*serviceComponent.Output.Required.Tags = append(*serviceComponent.Output.Required.Tags, settingsproto.OtelTagMapping{
-		Source: harness.AnyExpr(newVersion),
-		Target: "version",
-	})
+	*serviceComponent.Output.Required.Tags = append(*serviceComponent.Output.Required.Tags, settingsproto.NewValueTagMapping(harness.AnyExpr(newVersion), "version"))
 
 	// Relation: update dependency type
 	relation.Output.DependencyType = harness.StrExpr("'HIERARCHICAL'")

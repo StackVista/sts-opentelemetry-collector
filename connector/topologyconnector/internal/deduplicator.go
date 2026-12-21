@@ -187,10 +187,8 @@ func (s *SignalMappingProjectionHasher) ProjectionHash(
 ) string {
 	h := xxhash.New()
 
-	mustWrite(h, []byte(mappingIdentifier))
-	mustWrite(h, separator)
-	mustWrite(h, []byte(signal))
-	mustWrite(h, separator)
+	writeString(h, mappingIdentifier)
+	writeString(h, string(signal))
 
 	// Resource attributes (only referenced)
 	if ctx.Resource != nil && ref != nil && ref.Resource.HasRefs() {
@@ -244,7 +242,6 @@ func hashSelectedEntityFields(
 			if attrs, typeOk := attrsRaw.(map[string]any); typeOk {
 				mustWrite(w, []byte{prefix, '*'})
 				canonicalHashValue(w, attrs)
-				mustWrite(w, []byte{';'})
 			}
 		}
 	}
@@ -257,10 +254,8 @@ func hashSelectedEntityFields(
 		}
 
 		mustWrite(w, []byte{prefix, '.'})
-		mustWrite(w, []byte(f))
-		mustWrite(w, []byte{'='})
+		writeString(w, f)
 		canonicalHashValue(w, val)
-		mustWrite(w, []byte{';'})
 	}
 
 	// Only hash individual attribute keys if AllAttributes is false
@@ -281,15 +276,14 @@ func hashSelectedEntityFields(
 			}
 
 			mustWrite(w, []byte{prefix, '@'})
-			mustWrite(w, []byte(k))
-			mustWrite(w, []byte{'='})
+			writeString(w, k)
 			canonicalHashValue(w, val)
-			mustWrite(w, []byte{';'})
 		}
 	}
 }
 
 // canonicalHashValue walks v and writes a deterministic representation into hasher.
+// Every value is written with its type and length, so distinct inputs cannot produce the same byte stream.
 // Note: xxhash.Write() never returns an error, so we can safely ignore it.
 func canonicalHashValue(h io.Writer, v any) {
 	switch t := v.(type) {
@@ -299,24 +293,24 @@ func canonicalHashValue(h io.Writer, v any) {
 			keys = append(keys, k)
 		}
 		sort.Strings(keys)
+		mustWrite(h, []byte{'M'})
+		writeUint64(h, uint64(len(keys)))
 		for _, k := range keys {
-			mustWrite(h, []byte{'K'})
-			mustWrite(h, []byte(k))
-			mustWrite(h, []byte{'V'})
+			writeString(h, k)
 			canonicalHashValue(h, t[k])
-			mustWrite(h, []byte{';'})
 		}
 	case []any:
+		mustWrite(h, []byte{'A'})
+		writeUint64(h, uint64(len(t)))
 		for _, it := range t {
-			mustWrite(h, []byte{'['})
 			canonicalHashValue(h, it)
-			mustWrite(h, []byte{']'})
 		}
 	case string:
 		mustWrite(h, []byte{'S'})
-		mustWrite(h, []byte(t))
+		writeString(h, t)
 	case []byte:
 		mustWrite(h, []byte{'B'})
+		writeUint64(h, uint64(len(t)))
 		mustWrite(h, t)
 	case bool:
 		if t {
@@ -349,7 +343,7 @@ func canonicalHashValue(h io.Writer, v any) {
 	default:
 		// Fallback for unexpected types
 		mustWrite(h, []byte{'X'})
-		mustWrite(h, []byte(fmt.Sprintf("%v", t)))
+		writeString(h, fmt.Sprintf("%v", t))
 	}
 }
 
@@ -358,6 +352,11 @@ func writeInt64(w io.Writer, n int64) {
 	//nolint:gosec
 	binary.LittleEndian.PutUint64(buf[:], uint64(n))
 	_, _ = w.Write(buf[:])
+}
+
+func writeString(w io.Writer, s string) {
+	writeUint64(w, uint64(len(s)))
+	mustWrite(w, []byte(s))
 }
 
 func writeUint64(w io.Writer, n uint64) {
