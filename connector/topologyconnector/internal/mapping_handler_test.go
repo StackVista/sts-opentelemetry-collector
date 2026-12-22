@@ -38,6 +38,10 @@ func (m *mockEvaluator) EvalAnyExpression(_ settingsproto.OtelAnyExpression, _ *
 	//nolint:nilnil
 	return nil, nil
 }
+func (m *mockEvaluator) EvalVariableExpression(_ settingsproto.OtelAnyExpression, _ *internal.ExpressionEvalContext) (any, error) {
+	//nolint:nilnil
+	return nil, nil
+}
 
 func (m *mockEvaluator) GetStringExpressionAST(_ settingsproto.OtelStringExpression) (*internal.GetASTResult, error) {
 	//nolint:nilnil

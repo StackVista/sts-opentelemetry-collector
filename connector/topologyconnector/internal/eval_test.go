@@ -26,7 +26,11 @@ func (f *mockEvalExpressionEvaluator) EvalStringExpression(_ settingsproto.OtelS
 	return "", nil
 }
 
-func (f *mockEvalExpressionEvaluator) EvalAnyExpression(expr settingsproto.OtelAnyExpression, _ *ExpressionEvalContext) (any, error) {
+func (f *mockEvalExpressionEvaluator) EvalAnyExpression(_ settingsproto.OtelAnyExpression, _ *ExpressionEvalContext) (any, error) {
+	return "", nil
+}
+
+func (f *mockEvalExpressionEvaluator) EvalVariableExpression(expr settingsproto.OtelAnyExpression, _ *ExpressionEvalContext) (any, error) {
 	if err, ok := f.varErrsLookup[expr.Expression]; ok {
 		return "", err
 	}
