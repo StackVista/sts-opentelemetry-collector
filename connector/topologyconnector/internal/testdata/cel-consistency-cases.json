@@ -63,6 +63,8 @@
     { "kind": "string", "expression": "optional.ofNonZeroValue('').orValue('empty')", "result": "empty" },
     { "kind": "string", "expression": "{'a': 'x'}.?a.optMap(v, v + 'y').orValue('d')", "result": "xy" },
     { "kind": "string", "expression": "size([?optional.none(), 1])", "result": "1" },
+    { "kind": "string", "expression": "size([optional.of(1), optional.none()].unwrapOpt())", "result": "1" },
+    { "kind": "string", "expression": "optional.unwrap([optional.of('a')])[0]", "result": "a" },
     { "kind": "string", "expression": "{'a': 'x'}.?a", "error": "check" },
     { "kind": "string", "expression": "optional.none().value()", "error": "eval" },
     { "kind": "map", "expression": "{'a': 1, ?'b': optional.none()}", "result": { "a": 1 } },
