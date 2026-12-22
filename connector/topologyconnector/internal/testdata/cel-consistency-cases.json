@@ -34,6 +34,7 @@
     { "kind": "map", "expression": "{1u: 'a'}", "result": { "1": "a" } },
     { "kind": "map", "expression": "dyn({'a': 1})", "result": { "a": 1 } },
     { "kind": "map", "expression": "dyn({1: 'a'})", "result": { "1": "a" } },
+    { "kind": "map", "expression": "{1: 'number', '1': 'text'}", "error": "eval" },
     { "kind": "map", "expression": "{true: 'a'}", "error": "eval" },
     { "kind": "map", "expression": "dyn('a')", "error": "eval" },
     { "kind": "map", "expression": "'a'", "error": "check" },

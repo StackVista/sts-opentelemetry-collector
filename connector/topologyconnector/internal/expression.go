@@ -497,6 +497,9 @@ func mapify(result interface{}) (map[string]any, error) {
 			if keyErr != nil {
 				return nil, newCelEvaluationError("cannot convert map key of type '%T' to string", key.Value())
 			}
+			if _, duplicate := m[keyStr]; duplicate {
+				return nil, newCelEvaluationError("duplicate map key '%s' after converting keys to strings", keyStr)
+			}
 			m[keyStr] = val.Value()
 		}
 		return m, nil
