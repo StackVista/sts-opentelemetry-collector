@@ -42,6 +42,14 @@ func TestStringExpressionAstWalker_Walk(t *testing.T) {
 			},
 		},
 		{
+			name: "optional field and index access",
+			expr: `span.attributes[?"http.route"].orValue("") + string(size(resource.?attributes.orValue({})))`,
+			wantRefs: []internal.Reference{
+				{Root: "span", Path: []string{"attributes", "http.route"}},
+				{Root: "resource", Path: []string{"attributes"}},
+			},
+		},
+		{
 			name: "computed attribute key references the whole attribute map",
 			expr: `resource.attributes[resource.attributes["key"]]`,
 			wantRefs: []internal.Reference{
@@ -257,6 +265,16 @@ func TestExpressionAstWalker_GetVarReferences(t *testing.T) {
 		{
 			name:     "single var with bracket/index notation",
 			expr:     `"urn:server/" + vars['serverName']`,
+			wantVars: []string{"serverName"},
+		},
+		{
+			name:     "single var with optional field access",
+			expr:     `"urn:" + vars.?serverName.orValue("missing")`,
+			wantVars: []string{"serverName"},
+		},
+		{
+			name:     "single var with optional index access",
+			expr:     `"urn:" + vars[?"serverName"].orValue("missing")`,
 			wantVars: []string{"serverName"},
 		},
 		{

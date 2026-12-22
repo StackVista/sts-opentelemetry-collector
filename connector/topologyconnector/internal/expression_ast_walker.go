@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/google/cel-go/common/ast"
+	"github.com/google/cel-go/common/operators"
 )
 
 const (
@@ -90,7 +91,7 @@ func (w *ExpressionAstWalker) walk(expr ast.Expr, insideIndex bool) {
 		call := expr.AsCall()
 
 		// Handle nested index or 'in' operations within the path
-		if call.FunctionName() == indexFuncName || call.FunctionName() == inFuncName {
+		if isKeyedAccess(call.FunctionName()) {
 			w.walkBinaryOpCall(call)
 			return
 		}
@@ -186,7 +187,7 @@ func extractRootAndPath(expr ast.Expr) (string, []string, bool) {
 			call := expr.AsCall()
 
 			// Handle nested index or 'in' operations within the path
-			if call.FunctionName() == indexFuncName || call.FunctionName() == inFuncName {
+			if isKeyedAccess(call.FunctionName()) {
 				return extractPathFromBinaryOp(call)
 			}
 
@@ -254,12 +255,20 @@ func stringLiteral(expr ast.Expr) (string, bool) {
 	return s, ok
 }
 
+func isKeyedAccess(function string) bool {
+	switch function {
+	case indexFuncName, inFuncName, operators.OptIndex, operators.OptSelect:
+		return true
+	}
+	return false
+}
+
 func getTargetAndKeyExprForBinaryOp(call ast.CallExpr) (ast.Expr, ast.Expr) {
 	var target, keyExpr ast.Expr
 
 	switch call.FunctionName() {
-	case indexFuncName:
-		// target[Key]
+	case indexFuncName, operators.OptIndex, operators.OptSelect:
+		// target[Key], target[?Key] or target.?Key
 		if len(call.Args()) == 2 {
 			target = call.Args()[0]
 			keyExpr = call.Args()[1]
