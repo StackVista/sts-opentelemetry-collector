@@ -69,7 +69,7 @@ func EvalVariables(
 	}
 
 	for _, variable := range *vars {
-		if value, err := expressionEvaluator.EvalAnyExpression(variable.Value, evalContext); err == nil {
+		if value, err := expressionEvaluator.EvalVariableExpression(variable.Value, evalContext); err == nil {
 			result[variable.Name] = value
 		} else {
 			errs[variable.Name] = err

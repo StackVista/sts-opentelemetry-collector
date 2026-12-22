@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/google/cel-go/cel"
+	"github.com/google/cel-go/common/types"
 	"github.com/google/cel-go/common/types/ref"
 	"github.com/google/cel-go/ext"
 	"github.com/stackvista/sts-opentelemetry-collector/connector/topologyconnector/metrics"
@@ -33,6 +34,9 @@ type ExpressionEvaluator interface {
 	// EvalAnyExpression evaluates a CEL expression of any type. Plain strings that are not valid CEL
 	// are returned as-is (literal fallback).
 	EvalAnyExpression(expr settingsproto.OtelAnyExpression, evalCtx *ExpressionEvalContext) (any, error)
+	// EvalVariableExpression evaluates a mapping variable. The result stays a CEL value, so an optional
+	// variable is still an optional in the expressions that use it.
+	EvalVariableExpression(expr settingsproto.OtelAnyExpression, evalCtx *ExpressionEvalContext) (any, error)
 
 	// GetStringExpressionAST returns the parsed AST of a String expression without evaluating it.
 	GetStringExpressionAST(expr settingsproto.OtelStringExpression) (*GetASTResult, error)
@@ -204,7 +208,7 @@ func (e *CelEvaluator) EvalStringExpression(
 	expr settingsproto.OtelStringExpression,
 	evalCtx *ExpressionEvalContext,
 ) (string, error) {
-	val, err := e.evalOrCached(expr.Expression, StringType, evalCtx)
+	val, err := e.evalField(expr.Expression, StringType, evalCtx)
 	if err != nil {
 		return "", err
 	}
@@ -231,7 +235,7 @@ func (e *CelEvaluator) EvalBooleanExpression(
 	expr settingsproto.OtelBooleanExpression,
 	evalCtx *ExpressionEvalContext,
 ) (bool, error) {
-	result, err := e.evalOrCached(expr.Expression, BooleanType, evalCtx)
+	result, err := e.evalField(expr.Expression, BooleanType, evalCtx)
 	if err != nil {
 		return false, err
 	}
@@ -247,7 +251,7 @@ func (e *CelEvaluator) EvalMapExpression(
 	expr settingsproto.OtelAnyExpression,
 	evalCtx *ExpressionEvalContext,
 ) (map[string]any, error) {
-	val, err := e.evalOrCached(expr.Expression, MapType, evalCtx)
+	val, err := e.evalField(expr.Expression, MapType, evalCtx)
 	if err != nil {
 		return nil, err
 	}
@@ -267,7 +271,31 @@ func (e *CelEvaluator) EvalAnyExpression(
 	if err != nil {
 		return nil, err
 	}
-	return val, nil
+	return val.Value(), nil
+}
+
+func (e *CelEvaluator) EvalVariableExpression(
+	expr settingsproto.OtelAnyExpression,
+	evalCtx *ExpressionEvalContext,
+) (any, error) {
+	return e.evalOrCached(expr.Expression, AnyType, evalCtx)
+}
+
+// evalField evaluates an expression for a string, boolean or map field. Like the platform, these fields do not
+// accept an optional, which can only reach them through a dyn value such as a variable.
+func (e *CelEvaluator) evalField(
+	expression string,
+	expectedType expressionType,
+	ctx *ExpressionEvalContext,
+) (any, error) {
+	val, err := e.evalOrCached(expression, expectedType, ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, isOptional := val.(*types.Optional); isOptional {
+		return nil, newCelEvaluationError("expected a value, got an optional")
+	}
+	return val.Value(), nil
 }
 
 func (e *CelEvaluator) GetStringExpressionAST(expr settingsproto.OtelStringExpression) (*GetASTResult, error) {
@@ -314,7 +342,7 @@ func (e *CelEvaluator) evalOrCached(
 	expression string,
 	expectedType expressionType,
 	ctx *ExpressionEvalContext,
-) (interface{}, error) {
+) (ref.Val, error) {
 	key := CacheKey{Expression: expression, Type: expectedType}
 
 	// 1. Check cache for pre-validated and pre-compiled program
@@ -433,7 +461,7 @@ func validateExpectedType(ast *cel.Ast, expectedType expressionType, expression 
 }
 
 // evaluateProgram executes a compiled CEL program with the given context.
-func (e *CelEvaluator) evaluateProgram(prog cel.Program, ctx *ExpressionEvalContext) (interface{}, error) {
+func (e *CelEvaluator) evaluateProgram(prog cel.Program, ctx *ExpressionEvalContext) (ref.Val, error) {
 	runtimeVars := map[string]interface{}{
 		"resource": ctx.Resource.ToMap(),
 		"vars":     ctx.Vars,
@@ -466,7 +494,7 @@ func (e *CelEvaluator) evaluateProgram(prog cel.Program, ctx *ExpressionEvalCont
 		return nil, newCelEvaluationError("%v", err)
 	}
 
-	return result.Value(), nil
+	return result, nil
 }
 
 func stringify(result interface{}) (string, error) {
