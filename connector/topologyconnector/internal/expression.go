@@ -3,7 +3,6 @@ package internal
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/google/cel-go/cel"
 	"github.com/google/cel-go/common/types/ref"
@@ -411,13 +410,7 @@ func validateExpectedType(ast *cel.Ast, expectedType expressionType, expression 
 	switch expectedType {
 	case StringType:
 		switch outputKind {
-		case cel.DynKind:
-			// if a string type is expected, and the expression ends with "attributes", it references a map, which
-			// means the expression is invalid.
-			if strings.HasSuffix(expression, "attributes") {
-				return fmt.Errorf("expected string type, got: map(string, dyn), for expression '%v'", expression)
-			}
-		case cel.StringKind, cel.IntKind, cel.UintKind, cel.DoubleKind:
+		case cel.DynKind, cel.StringKind, cel.IntKind, cel.UintKind, cel.DoubleKind:
 			// acceptable types that can be stringified
 		default:
 			if outputKind != cel.StringKind {

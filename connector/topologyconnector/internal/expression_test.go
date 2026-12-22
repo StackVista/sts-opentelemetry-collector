@@ -50,7 +50,8 @@ func makeContext(includeSpan bool, includeDatapoint bool) ExpressionEvalContext 
 	}
 
 	vars := map[string]any{
-		"namespace": "test",
+		"namespace":  "test",
+		"attributes": "attrs",
 	}
 
 	evalCtx := ExpressionEvalContext{
@@ -173,9 +174,14 @@ func TestEvalStringExpression(t *testing.T) {
 			errContains: "expected string type, got: map(string, dyn), for expression 'span'",
 		},
 		{
-			name:        "string type validation fails on span attributes map",
+			name:        "evaluation fails on span attributes map",
 			expr:        `span.attributes`,
-			errContains: "expected string type, got: map(string, dyn), for expression 'span.attributes'",
+			errContains: "cannot convert 'map[string]interface {}' to 'string'",
+		},
+		{
+			name:     "support a variable named attributes",
+			expr:     `vars.attributes`,
+			expected: "attrs",
 		},
 		{
 			name:     "support string concatenation with vars",
