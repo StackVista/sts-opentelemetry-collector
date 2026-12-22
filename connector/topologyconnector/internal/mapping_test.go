@@ -824,3 +824,21 @@ func TestResolveTagMappings_RegexTargets(t *testing.T) {
 		assert.Equal(t, map[string]string{"selector_app_label": "cart"}, got)
 	})
 }
+
+func TestResolveTagMappings_DurationsAndTimestamps(t *testing.T) {
+	eval, _ := NewCELEvaluator(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
+	ctx := NewSpanEvalContext(
+		NewSpan("name", "client", "ok", "", ptrace.NewSpan().Attributes().AsRaw()),
+		NewScope("name", "version", ptrace.NewScopeSpans().Scope().Attributes().AsRaw()),
+		NewResource(ptrace.NewResourceSpans().Resource().Attributes().AsRaw()),
+	)
+	mapper := NewMapper(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
+
+	got, errs := mapper.ResolveTagMappings([]settingsproto.OtelTagMapping{
+		settingsproto.NewValueTagMapping(anyExpr("timestamp('2024-01-02T03:04:05.5+02:00')"), "at"),
+		settingsproto.NewValueTagMapping(anyExpr("[duration('90s'), duration('1.5s')]"), "d"),
+		settingsproto.NewEntriesTagMapping(anyExpr("{'m': {'d': duration('1ns')}}"), nil, nil),
+	}, eval, ctx)
+	assert.Empty(t, errs)
+	assert.Equal(t, map[string]string{"at": "2024-01-02T01:04:05.5Z", "d": "90s 1.5s", "m": `{"d":"0.000000001s"}`}, got)
+}

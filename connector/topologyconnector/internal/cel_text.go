@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"strconv"
 	"time"
 
 	"github.com/google/cel-go/cel"
@@ -29,4 +30,8 @@ func celStdLib() []cel.EnvOption {
 
 func timestampText(t time.Time) string {
 	return t.UTC().Format(time.RFC3339Nano)
+}
+
+func durationText(d time.Duration) string {
+	return strconv.FormatFloat(d.Seconds(), 'f', -1, 64) + "s"
 }
