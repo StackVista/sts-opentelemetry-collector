@@ -176,7 +176,6 @@ func celTagsSingleValueImpl(mapVal, keyVal ref.Val) ref.Val {
 // celCustomFunctions returns CEL environment options that register the custom functions.
 func celCustomFunctions() []cel.EnvOption {
 	mapStringDyn := cel.MapType(cel.StringType, cel.DynType)
-	mapStringListString := cel.MapType(cel.StringType, cel.ListType(cel.StringType))
 	listStringType := cel.ListType(cel.StringType)
 	return []cel.EnvOption{
 		cel.Function("pick",
@@ -197,15 +196,16 @@ func celCustomFunctions() []cel.EnvOption {
 				cel.BinaryBinding(celSelectPrefixImpl),
 			),
 		),
+		// map<string, dyn> on purpose, see tagFunctionReceiverValidator.
 		cel.Function("contains",
 			cel.MemberOverload("contains_tags",
-				[]*cel.Type{mapStringListString, cel.StringType}, cel.BoolType,
+				[]*cel.Type{mapStringDyn, cel.StringType}, cel.BoolType,
 				cel.BinaryBinding(celTagsContainsImpl),
 			),
 		),
 		cel.Function("singleValue",
 			cel.MemberOverload("single_value_tags",
-				[]*cel.Type{mapStringListString, cel.StringType}, cel.StringType,
+				[]*cel.Type{mapStringDyn, cel.StringType}, cel.StringType,
 				cel.BinaryBinding(celTagsSingleValueImpl),
 			),
 		),

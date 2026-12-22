@@ -3,6 +3,7 @@ package internal
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -860,4 +861,23 @@ func TestOptionalVariables(t *testing.T) {
 	require.ErrorContains(t, err, "got an optional")
 	_, err = eval.EvalBooleanExpression(settingsproto.OtelBooleanExpression{Expression: "vars.svc"}, &ctx)
 	require.ErrorContains(t, err, "got an optional")
+}
+
+// cel-go matches a dyn receiver against a declared map type by sampling one entry, so mixed values must not change
+// which overload is chosen.
+func TestTagFunctionsOnMixedMaps(t *testing.T) {
+	eval, err := NewCELEvaluator(context.Background(), makeMeteredCacheSettings(1000, 30*time.Second))
+	require.NoError(t, err)
+	ctx := makeContext(false, false)
+	for i := range 50 {
+		contains := fmt.Sprintf("dyn({'k': ['a'], 'other': 42, 'x%d': {}}).contains('k:a')", i)
+		found, err := eval.EvalBooleanExpression(settingsproto.OtelBooleanExpression{Expression: contains}, &ctx)
+		require.NoError(t, err, contains)
+		assert.True(t, found, contains)
+
+		singleValue := fmt.Sprintf("dyn({'k': ['a'], 'other': 42, 'x%d': {}}).singleValue('k')", i)
+		value, err := eval.EvalStringExpression(settingsproto.OtelStringExpression{Expression: singleValue}, &ctx)
+		require.NoError(t, err, singleValue)
+		assert.Equal(t, "a", value, singleValue)
+	}
 }
