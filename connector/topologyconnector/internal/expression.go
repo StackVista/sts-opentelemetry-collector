@@ -188,7 +188,7 @@ func NewCELEvaluator(ctx context.Context, cacheSettings metrics.MeteredCacheSett
 		ext.Strings(), // enables string manipulation functions (matches, startsWith, endsWith, etc.)
 		celValidators(),
 	}, celCustomFunctions()...)
-	env, err := cel.NewEnv(envOpts...)
+	env, err := cel.NewCustomEnv(append(celStdLib(), envOpts...)...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create CEL environment: %w", err)
 	}
