@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/google/cel-go/common/types"
 	"github.com/google/cel-go/common/types/ref"
@@ -383,9 +384,14 @@ func toStructValue(val interface{}) *structpb.Struct {
 	return result
 }
 
-// toNativeValue unwraps CEL values, such as lists and maps built in an expression, into Go values.
+// toNativeValue unwraps CEL values, such as lists and maps built in an expression, into Go values. Durations and
+// timestamps become the text string() gives them.
 func toNativeValue(value interface{}) (interface{}, error) {
 	switch v := value.(type) {
+	case time.Time:
+		return timestampText(v), nil
+	case time.Duration:
+		return durationText(v), nil
 	case ref.Val:
 		inner := v.Value()
 		if _, stillVal := inner.(ref.Val); stillVal {
