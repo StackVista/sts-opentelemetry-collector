@@ -19,6 +19,10 @@ func (unsupportedFunctionValidator) Name() string {
 func (unsupportedFunctionValidator) Validate(_ *cel.Env, _ cel.ValidatorConfig, a *ast.AST, iss *cel.Issues) {
 	unsupportedFunctions := []struct{ function, message string }{
 		{"format", "format() is not supported, use string concatenation with string()"},
+		{
+			"optional.ofNonZeroValue",
+			"optional.ofNonZeroValue is not supported, use a condition with optional.of() and optional.none()",
+		},
 	}
 	root := ast.NavigateAST(a)
 	for _, unsupported := range unsupportedFunctions {
