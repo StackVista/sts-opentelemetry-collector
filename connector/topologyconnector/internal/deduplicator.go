@@ -236,6 +236,12 @@ func (s *SignalMappingProjectionHasher) ProjectionHash(
 func hashSelectedEntityFields(
 	w io.Writer, entity map[string]any, entityRefSummary types.EntityRefSummary, prefix byte,
 ) {
+	if entityRefSummary.All {
+		mustWrite(w, []byte{prefix, '#'})
+		canonicalHashValue(w, entity)
+		return
+	}
+
 	// Full attribute map
 	if entityRefSummary.AllAttributes {
 		if attrsRaw, ok := entity["attributes"]; ok {

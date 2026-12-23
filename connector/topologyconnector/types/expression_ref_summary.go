@@ -4,6 +4,9 @@ package types
 import "sort"
 
 type EntityRefSummary struct {
+	// Hash the whole entity
+	All bool
+
 	// Hash all attributes (attributes)
 	AllAttributes bool
 
@@ -14,11 +17,12 @@ type EntityRefSummary struct {
 	FieldKeys []string
 }
 
-func NewEntityRefSummary(allAttrs bool, attrKeys, fieldKeys []string) EntityRefSummary {
+func NewEntityRefSummary(all, allAttrs bool, attrKeys, fieldKeys []string) EntityRefSummary {
 	sort.Strings(attrKeys)
 	sort.Strings(fieldKeys)
 
 	return EntityRefSummary{
+		All:           all,
 		AllAttributes: allAttrs,
 		AttributeKeys: attrKeys,
 		FieldKeys:     fieldKeys,
@@ -26,7 +30,7 @@ func NewEntityRefSummary(allAttrs bool, attrKeys, fieldKeys []string) EntityRefS
 }
 
 func (e EntityRefSummary) HasRefs() bool {
-	return e.AllAttributes ||
+	return e.All || e.AllAttributes ||
 		len(e.FieldKeys) > 0 ||
 		len(e.AttributeKeys) > 0
 }
