@@ -73,6 +73,10 @@
     { "kind": "map", "expression": "{?'a': optional.of(1)}", "result": { "a": 1 } },
     { "kind": "bool", "expression": "{'a': 1}.?a.hasValue()", "result": true },
     { "kind": "bool", "expression": "optional.none().hasValue()", "result": false },
+    { "kind": "string", "expression": "vars['server' + 'Name']", "error": "check" },
+    { "kind": "string", "expression": "vars[?('server' + 'Name')].orValue('x')", "error": "check" },
+    { "kind": "map", "expression": "pick(vars, ['serverName'])", "error": "check" },
+    { "kind": "bool", "expression": "size(vars) > 0", "error": "check" },
 
     { "kind": "map", "expression": "{}", "result": {} },
     { "kind": "map", "expression": "{'a': 1, 'b': 'two'}", "result": { "a": 1, "b": "two" } },
