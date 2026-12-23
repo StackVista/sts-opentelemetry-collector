@@ -297,6 +297,16 @@ func TestExpressionAstWalker_GetVarReferences(t *testing.T) {
 			expr:     `resource.attributes["k"] + vars.serverName + log.attributes["x"]`,
 			wantVars: []string{"serverName"},
 		},
+		{
+			name:     "vars inside an indexed macro",
+			expr:     `['a'].map(x, vars.serverName)[0]`,
+			wantVars: []string{"serverName"},
+		},
+		{
+			name:     "vars inside an indexed condition",
+			expr:     `(vars.kind == "X" ? vars.a : vars.b)["k"]`,
+			wantVars: []string{"kind", "a", "b"},
+		},
 	}
 
 	eval := newTestEvaluator(t)

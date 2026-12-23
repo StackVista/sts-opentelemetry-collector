@@ -97,37 +97,37 @@ func (w *ExpressionAstWalker) walk(expr ast.Expr, insideIndex bool) {
 		}
 
 		if call.Target() != nil {
-			w.walk(call.Target(), insideIndex)
+			w.walk(call.Target(), false)
 		}
 		for _, arg := range call.Args() {
-			w.walk(arg, insideIndex)
+			w.walk(arg, false)
 		}
 
 	case ast.ListKind:
 		list := expr.AsList()
 		for _, elem := range list.Elements() {
-			w.walk(elem, insideIndex)
+			w.walk(elem, false)
 		}
 
 	case ast.MapKind:
 		mapExpr := expr.AsMap()
 		for _, entry := range mapExpr.Entries() {
-			w.walkEntry(entry, insideIndex)
+			w.walkEntry(entry, false)
 		}
 
 	case ast.StructKind:
 		structExpr := expr.AsStruct()
 		for _, field := range structExpr.Fields() {
-			w.walkEntry(field, insideIndex)
+			w.walkEntry(field, false)
 		}
 
 	case ast.ComprehensionKind:
 		comp := expr.AsComprehension()
-		w.walk(comp.IterRange(), insideIndex)
-		w.walk(comp.AccuInit(), insideIndex)
-		w.walk(comp.LoopCondition(), insideIndex)
-		w.walk(comp.LoopStep(), insideIndex)
-		w.walk(comp.Result(), insideIndex)
+		w.walk(comp.IterRange(), false)
+		w.walk(comp.AccuInit(), false)
+		w.walk(comp.LoopCondition(), false)
+		w.walk(comp.LoopStep(), false)
+		w.walk(comp.Result(), false)
 
 	case ast.LiteralKind:
 		lit := expr.AsLiteral()
