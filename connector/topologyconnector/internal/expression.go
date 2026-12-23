@@ -393,7 +393,7 @@ func (e *CelEvaluator) validateAndCompile(
 
 	// Step 3: Generate an evaluable instance of the AST
 	if entry.Program == nil && buildProgram {
-		prog, programErr := e.env.Program(entry.CheckedAST)
+		prog, programErr := e.env.Program(entry.CheckedAST, cel.CustomDecoratorV2(rejectDuplicateMapKeys))
 		if programErr != nil {
 			entry.Error = programErr
 			return entry
@@ -484,17 +484,11 @@ func mapify(result interface{}) (map[string]any, error) {
 	case map[string]any:
 		return v, nil
 	case map[ref.Val]ref.Val:
-		m := make(map[string]any, len(v))
-		for key, val := range v {
-			keyStr, keyErr := stringify(key.Value())
-			if keyErr != nil {
-				return nil, newCelEvaluationError("cannot convert map key of type '%T' to string", key.Value())
-			}
-			if _, duplicate := m[keyStr]; duplicate {
-				return nil, newCelEvaluationError("duplicate map key '%s' after converting keys to strings", keyStr)
-			}
-			m[keyStr] = val.Value()
+		native, err := toNativeValue(v)
+		if err != nil {
+			return nil, err
 		}
+		m, _ := native.(map[string]any)
 		return m, nil
 	default:
 		return nil, newCelEvaluationError("expected 'map[string]any', got '%T'", result)

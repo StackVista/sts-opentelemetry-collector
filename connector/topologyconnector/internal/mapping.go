@@ -399,11 +399,10 @@ func toNativeValue(value interface{}) (interface{}, error) {
 	case map[ref.Val]ref.Val:
 		out := make(map[string]interface{}, len(v))
 		for key, elem := range v {
-			nativeKey, err := toNativeValue(key)
+			keyText, err := mapKeyString(key)
 			if err != nil {
 				return nil, err
 			}
-			keyText := fmt.Sprint(nativeKey)
 			if _, duplicate := out[keyText]; duplicate {
 				return nil, newCelEvaluationError("duplicate map key '%s' after converting keys to strings", keyText)
 			}
