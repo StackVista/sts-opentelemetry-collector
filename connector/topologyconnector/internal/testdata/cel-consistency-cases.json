@@ -79,6 +79,9 @@
     { "kind": "string", "expression": "vars[?('server' + 'Name')].orValue('x')", "error": "check" },
     { "kind": "map", "expression": "pick(vars, ['serverName'])", "error": "check" },
     { "kind": "bool", "expression": "size(vars) > 0", "error": "check" },
+    { "kind": "string", "expression": "['a'].map(vars, .vars.serverName)[0]", "error": "check" },
+    { "kind": "string", "expression": "[['ok']].map(scope, scope[0])[0]", "error": "check" },
+    { "kind": "string", "expression": "{'a': 'x'}.?a.optMap(resource, resource).orValue('')", "error": "check" },
 
     { "kind": "map", "expression": "{}", "result": {} },
     { "kind": "map", "expression": "{'a': 1, 'b': 'two'}", "result": { "a": 1, "b": "two" } },

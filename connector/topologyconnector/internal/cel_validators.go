@@ -7,7 +7,7 @@ import (
 )
 
 func celValidators() cel.EnvOption {
-	return cel.ASTValidators(unsupportedFunctionValidator{}, varsAccessValidator{})
+	return cel.ASTValidators(unsupportedFunctionValidator{}, varsAccessValidator{}, macroVariableValidator{})
 }
 
 // Rejects functions that the platform's cel-java does not offer or that behave differently there.
@@ -42,7 +42,9 @@ func (varsAccessValidator) Name() string {
 }
 
 func (varsAccessValidator) Validate(_ *cel.Env, _ cel.ValidatorConfig, a *ast.AST, iss *cel.Issues) {
-	isVars := func(e ast.NavigableExpr) bool { return e.Kind() == ast.IdentKind && e.AsIdent() == varsReferenceRoot }
+	isVars := func(e ast.NavigableExpr) bool {
+		return e.Kind() == ast.IdentKind && e.AsIdent() == varsReferenceRoot
+	}
 	for _, ident := range ast.MatchDescendants(ast.NavigateAST(a), isVars) {
 		if !isLiteralVarsAccess(ident) {
 			iss.ReportErrorAtID(ident.ID(), "vars can only be read by a literal name, such as vars.name or vars['name']")
@@ -72,4 +74,28 @@ func isLiteralVarsAccess(ident ast.NavigableExpr) bool {
 		return args[1].ID() == ident.ID() && literal
 	}
 	return false
+}
+
+// Rejects macro variables named like a variable of the context. Inside such a macro, `.name` reads the context
+// variable as an identifier with a leading dot, which the reference walkers miss, so DELETE could evaluate other
+// variables than CREATE.
+type macroVariableValidator struct{}
+
+func (macroVariableValidator) Name() string {
+	return "sts.macroVariable"
+}
+
+func (macroVariableValidator) Validate(env *cel.Env, _ cel.ValidatorConfig, a *ast.AST, iss *cel.Issues) {
+	declared := make(map[string]bool)
+	for _, variable := range env.Variables() {
+		declared[variable.Name()] = true
+	}
+	for _, comprehension := range ast.MatchDescendants(ast.NavigateAST(a), ast.KindMatcher(ast.ComprehensionKind)) {
+		c := comprehension.AsComprehension()
+		for _, name := range []string{c.IterVar(), c.IterVar2(), c.AccuVar()} {
+			if declared[name] {
+				iss.ReportErrorAtID(comprehension.ID(), "%s is a variable of this context and cannot name a macro variable", name)
+			}
+		}
+	}
 }
