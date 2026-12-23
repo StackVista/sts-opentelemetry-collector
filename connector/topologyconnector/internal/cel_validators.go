@@ -3,10 +3,11 @@ package internal
 import (
 	"github.com/google/cel-go/cel"
 	"github.com/google/cel-go/common/ast"
+	"github.com/google/cel-go/common/operators"
 )
 
 func celValidators() cel.EnvOption {
-	return cel.ASTValidators(unsupportedFunctionValidator{})
+	return cel.ASTValidators(unsupportedFunctionValidator{}, varsAccessValidator{})
 }
 
 // Rejects functions that the platform's cel-java does not offer or that behave differently there.
@@ -30,4 +31,45 @@ func (unsupportedFunctionValidator) Validate(_ *cel.Env, _ cel.ValidatorConfig, 
 			iss.ReportErrorAtID(call.ID(), "%s", unsupported.message)
 		}
 	}
+}
+
+// Rejects reading vars other than by a literal name. DELETE and span lookup only evaluate the variables an
+// expression names, so a computed name, or vars passed as a whole, would see different values than CREATE.
+type varsAccessValidator struct{}
+
+func (varsAccessValidator) Name() string {
+	return "sts.varsAccess"
+}
+
+func (varsAccessValidator) Validate(_ *cel.Env, _ cel.ValidatorConfig, a *ast.AST, iss *cel.Issues) {
+	isVars := func(e ast.NavigableExpr) bool { return e.Kind() == ast.IdentKind && e.AsIdent() == varsReferenceRoot }
+	for _, ident := range ast.MatchDescendants(ast.NavigateAST(a), isVars) {
+		if !isLiteralVarsAccess(ident) {
+			iss.ReportErrorAtID(ident.ID(), "vars can only be read by a literal name, such as vars.name or vars['name']")
+		}
+	}
+}
+
+func isLiteralVarsAccess(ident ast.NavigableExpr) bool {
+	parent, ok := ident.Parent()
+	if !ok {
+		return false
+	}
+	if parent.Kind() == ast.SelectKind {
+		return true
+	}
+	if parent.Kind() != ast.CallKind || len(parent.AsCall().Args()) != 2 {
+		return false
+	}
+	call := parent.AsCall()
+	args := call.Args()
+	switch call.FunctionName() {
+	case operators.Index, operators.OptIndex, operators.OptSelect:
+		_, literal := stringLiteral(args[1])
+		return args[0].ID() == ident.ID() && literal
+	case operators.In:
+		_, literal := stringLiteral(args[0])
+		return args[1].ID() == ident.ID() && literal
+	}
+	return false
 }
