@@ -200,6 +200,9 @@ func (p *DefaultExpressionRefManager) collectRefsForRelation(
 // to ExpressionRefSummary.
 
 type entityFieldSelector struct {
+	// the entity is read whole, e.g. optional.of(resource) – hash all of it
+	all bool
+
 	// attributes["*"] – hash the entire attribute map
 	allAttributes bool
 
@@ -346,6 +349,7 @@ func (r *expressionRefAggregator) walkAttributeRef(
 	ref internal.Reference,
 ) {
 	if len(ref.Path) == 0 {
+		sel.all = true
 		return
 	}
 
@@ -385,6 +389,7 @@ func (r *expressionRefAggregator) toSummary() *types.ExpressionRefSummary {
 
 func selectorToSummary(sel entityFieldSelector) types.EntityRefSummary {
 	return types.NewEntityRefSummary(
+		sel.all,
 		sel.allAttributes,
 		setKeys(sel.attributeKeys),
 		setKeys(sel.fieldKeys),

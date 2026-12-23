@@ -22,12 +22,15 @@ type Reference struct {
 type ExpressionAstWalker struct {
 	References map[string]Reference
 	Literals   []interface{}
+	// macro variables in scope, which are not references
+	bound map[string]int
 }
 
 func NewExpressionAstWalker() *ExpressionAstWalker {
 	return &ExpressionAstWalker{
 		References: make(map[string]Reference),
 		Literals:   make([]interface{}, 0),
+		bound:      make(map[string]int),
 	}
 }
 
@@ -74,7 +77,10 @@ func (w *ExpressionAstWalker) walk(expr ast.Expr, insideIndex bool) {
 
 	switch expr.Kind() {
 	case ast.IdentKind:
-		// Nothing to do for a bare identifier.
+		// Identifiers at the root of a select or index are handled there; this one is read whole.
+		if name := expr.AsIdent(); w.bound[name] == 0 {
+			w.addReference(Reference{Root: name})
+		}
 
 	case ast.SelectKind:
 		if !insideIndex {
@@ -84,8 +90,9 @@ func (w *ExpressionAstWalker) walk(expr ast.Expr, insideIndex bool) {
 				w.addReference(Reference{Root: root, Path: path})
 			}
 		}
-		sel := expr.AsSelect()
-		w.walk(sel.Operand(), insideIndex)
+		if sel := expr.AsSelect(); sel.Operand().Kind() != ast.IdentKind {
+			w.walk(sel.Operand(), insideIndex)
+		}
 
 	case ast.CallKind:
 		call := expr.AsCall()
@@ -125,9 +132,16 @@ func (w *ExpressionAstWalker) walk(expr ast.Expr, insideIndex bool) {
 		comp := expr.AsComprehension()
 		w.walk(comp.IterRange(), false)
 		w.walk(comp.AccuInit(), false)
+		names := []string{comp.IterVar(), comp.IterVar2(), comp.AccuVar()}
+		for _, name := range names {
+			w.bound[name]++
+		}
 		w.walk(comp.LoopCondition(), false)
 		w.walk(comp.LoopStep(), false)
 		w.walk(comp.Result(), false)
+		for _, name := range names {
+			w.bound[name]--
+		}
 
 	case ast.LiteralKind:
 		lit := expr.AsLiteral()
@@ -213,7 +227,9 @@ func (w *ExpressionAstWalker) walkBinaryOpCall(call ast.CallExpr) {
 	}
 
 	// Traverse children for completeness
-	w.walk(target, true)
+	if target.Kind() != ast.IdentKind {
+		w.walk(target, true)
+	}
 	w.walk(keyExpr, false)
 
 	// Compute the concrete root and path from the target select chain

@@ -167,6 +167,26 @@ func TestShouldSend_ContentChangesWhenReferencedInputChanges(t *testing.T) {
 	require.True(t, send3)
 }
 
+func TestShouldSend_ChangeToAnInputReadWholeIsSent(t *testing.T) {
+	ref := types.NewExpressionRefSummary(
+		types.EntityRefSummary{},
+		types.EntityRefSummary{},
+		types.EntityRefSummary{},
+		types.EntityRefSummary{},
+		types.EntityRefSummary{},
+		types.EntityRefSummary{All: true},
+	)
+	refSummaries := newExpressionRefSummaryForSignal(settingsproto.METRICS, "m1", *ref)
+	d := newDedup(t, 0.25, refSummaries)
+	ctx := &ExpressionEvalContext{Resource: NewResource(map[string]any{"port": "80"})}
+
+	require.True(t, d.ShouldSend("m1", settingsproto.METRICS, "element", ctx, time.Minute))
+	require.False(t, d.ShouldSend("m1", settingsproto.METRICS, "element", ctx, time.Minute))
+
+	ctx.Resource = NewResource(map[string]any{"port": "81"})
+	require.True(t, d.ShouldSend("m1", settingsproto.METRICS, "element", ctx, time.Minute))
+}
+
 func TestShouldSend_UnreferencedInputDoesNotTriggerSend(t *testing.T) {
 	ref := types.NewExpressionRefSummary(
 		types.EntityRefSummary{},

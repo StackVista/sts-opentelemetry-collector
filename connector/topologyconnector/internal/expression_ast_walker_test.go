@@ -73,6 +73,21 @@ func TestStringExpressionAstWalker_Walk(t *testing.T) {
 				{Root: "log", Path: []string{"body"}},
 			},
 		},
+		{
+			name: "an input read whole in a macro references the input",
+			expr: `optional.of(resource).optMap(r, r.attributes["port"]).orValue("fallback")`,
+			wantRefs: []internal.Reference{
+				{Root: "resource"},
+				{Root: "r", Path: []string{"attributes", "port"}},
+			},
+		},
+		{
+			name: "macro variables are not references",
+			expr: `resource.attributes.exists(k, k == "a") ? "a" : "b"`,
+			wantRefs: []internal.Reference{
+				{Root: "resource", Path: []string{"attributes"}},
+			},
+		},
 	}
 
 	eval := newTestEvaluator(t)

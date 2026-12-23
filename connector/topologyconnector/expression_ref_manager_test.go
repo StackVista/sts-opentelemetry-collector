@@ -243,6 +243,32 @@ func TestExpressionRefManager_UpdateAndCurrent_ComponentWithResourceOnlyExpressi
 	require.Empty(t, compRefs.Metric)
 }
 
+func TestExpressionRefManager_InputReadWholeInAMacro(t *testing.T) {
+	eval := newTestCELEvaluator(t)
+	refManager := topologyConnector.NewExpressionRefManager(zaptest.NewLogger(t), eval)
+
+	comp := settingsproto.OtelComponentMapping{
+		Identifier: "comp-1",
+		Input: settingsproto.OtelInput{
+			Signal: settingsproto.OtelInputSignalList{settingsproto.TRACES},
+		},
+		Output: settingsproto.OtelComponentMappingOutput{
+			Identifier: sExpr("'id'"),
+			Name:       sExpr("optional.of(resource).optMap(r, r.attributes['port']).orValue('fallback')"),
+			TypeName:   sExpr("'type'"),
+		},
+	}
+	refManager.Update(
+		[]settingsproto.OtelInputSignal{settingsproto.TRACES},
+		map[settingsproto.OtelInputSignal][]settingsproto.OtelComponentMapping{settingsproto.TRACES: {comp}},
+		make(map[settingsproto.OtelInputSignal][]settingsproto.OtelRelationMapping),
+	)
+
+	compRefs := refManager.Current(settingsproto.TRACES, "comp-1")
+	require.NotNil(t, compRefs)
+	require.True(t, compRefs.Resource.All)
+}
+
 func TestExpressionRefManager_Current_NilForUnknownSignal(t *testing.T) {
 	eval := newTestCELEvaluator(t)
 	logger := zaptest.NewLogger(t)
