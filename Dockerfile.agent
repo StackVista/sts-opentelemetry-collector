@@ -1,7 +1,7 @@
 # renovate: datasource=docker depName=registry.suse.com/bci/bci-micro
 ARG BASE_IMAGE=registry.suse.com/bci/bci-micro:15.7@sha256:c60cf022e275c1a40ed6c48bff091a939b32a9417f971ee1b109aa59bd20ae74
 
-FROM --platform=$BUILDPLATFORM registry.suse.com/bci/golang:1.27.5@sha256:ad10fed5242e70ffca7ef344dd57ac075634522ad729c1acb726c5a20bcff759 AS builder
+FROM --platform=$BUILDPLATFORM registry.suse.com/bci/golang:1.27.5@sha256:f03ccd0266970645306c2fe13b40ead4f1d62fba1a2be70eb4b0a5dc7102fbe8 AS builder
 # Exact compiler; Go downloads and checksum-verifies it while the BCI image lags.
 ENV GOTOOLCHAIN=go1.27.5
 
