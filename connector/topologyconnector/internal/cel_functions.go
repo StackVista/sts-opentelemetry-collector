@@ -135,19 +135,22 @@ func celSelectPrefixImpl(mapVal, prefixVal ref.Val) ref.Val {
 	return types.DefaultTypeAdapter.NativeToValue(result)
 }
 
-// tagValues returns the values of a tag key in a map of tag keys to their values; nil when the key is absent.
-func tagValues(mapVal, keyVal ref.Val) (traits.Lister, ref.Val) {
-	mapper, errVal := stringKeyedMap("tags", mapVal)
-	if errVal != nil {
-		return nil, errVal
-	}
-	val, found := mapper.Find(keyVal)
+// tagValues returns the values of a tag key in a map of tag keys to their values; nil when the key is absent. The
+// values must be strings.
+func tagValues(tags traits.Mapper, keyVal ref.Val) (traits.Lister, ref.Val) {
+	val, found := tags.Find(keyVal)
 	if !found {
 		return nil, nil
 	}
 	lister, ok := val.(traits.Lister)
 	if !ok {
 		return nil, types.WrapErr(fmt.Errorf("tags: values of %v must be a list, got %T", keyVal, val))
+	}
+	it := lister.Iterator()
+	for it.HasNext() == types.True {
+		if value := it.Next(); value.Type() != types.StringType {
+			return nil, types.WrapErr(fmt.Errorf("tags: values of %v must be strings, got %T", keyVal, value))
+		}
 	}
 	return lister, nil
 }
@@ -159,11 +162,15 @@ func celTagsContainsImpl(mapVal, tagVal ref.Val) ref.Val {
 	if !ok {
 		return types.WrapErr(fmt.Errorf("contains: tag must be a string, got %T", tagVal))
 	}
+	tags, errVal := stringKeyedMap("tags", mapVal)
+	if errVal != nil {
+		return errVal
+	}
 	key, value, found := strings.Cut(string(tag), ":")
 	if !found {
 		return types.False
 	}
-	values, errVal := tagValues(mapVal, types.String(key))
+	values, errVal := tagValues(tags, types.String(key))
 	if errVal != nil {
 		return errVal
 	}
@@ -175,18 +182,18 @@ func celTagsContainsImpl(mapVal, tagVal ref.Val) ref.Val {
 
 // celTagsSingleValueImpl implements tags.singleValue('key'): the value of a key that has exactly one, otherwise ”.
 func celTagsSingleValueImpl(mapVal, keyVal ref.Val) ref.Val {
-	values, errVal := tagValues(mapVal, keyVal)
+	tags, errVal := stringKeyedMap("tags", mapVal)
+	if errVal != nil {
+		return errVal
+	}
+	values, errVal := tagValues(tags, keyVal)
 	if errVal != nil {
 		return errVal
 	}
 	if values == nil || values.Size() != types.Int(1) {
 		return types.String("")
 	}
-	value := values.Get(types.Int(0))
-	if _, ok := value.(types.String); !ok {
-		return types.WrapErr(fmt.Errorf("singleValue: value of %v must be a string, got %T", keyVal, value))
-	}
-	return value
+	return values.Get(types.Int(0))
 }
 
 // celCustomFunctions returns CEL environment options that register the custom functions.
