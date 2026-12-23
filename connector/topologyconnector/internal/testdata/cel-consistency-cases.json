@@ -117,6 +117,8 @@
     { "kind": "bool", "expression": "{'env': [1]}.contains('env:1')", "error": "check" },
     { "kind": "bool", "expression": "dyn({'k': ['a'], 'other': 42}).contains('k:a')", "result": true },
     { "kind": "bool", "expression": "dyn({1: 1, 'k': ['v']}).contains('k:v')", "error": "eval" },
+    { "kind": "bool", "expression": "dyn({1: 'other', 'k': ['v']}).contains('k')", "error": "eval" },
+    { "kind": "bool", "expression": "dyn({'k': [1, 'a']}).contains('k:a')", "error": "eval" },
     { "kind": "bool", "expression": "{'k': ['a'], 'other': 42}.contains('other:42')", "error": "eval" },
     { "kind": "bool", "expression": "'abc'.contains('b')", "result": true },
     { "kind": "bool", "expression": "dyn('abc').contains('b')", "result": true },
@@ -128,6 +130,7 @@
     { "kind": "string", "expression": "{'env': 'a'}.singleValue('env')", "error": "check" },
     { "kind": "string", "expression": "dyn({'k': ['a'], 'other': 42}).singleValue('k')", "result": "a" },
     { "kind": "string", "expression": "dyn({1: 1, 'k': ['v']}).singleValue('k')", "error": "eval" },
+    { "kind": "string", "expression": "dyn({'k': [1]}).singleValue('k')", "error": "eval" },
 
     { "kind": "map", "expression": "{}", "result": {} },
     { "kind": "map", "expression": "{'a': 1, 'b': 'two'}", "result": { "a": 1, "b": "two" } },
