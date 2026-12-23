@@ -2,6 +2,7 @@
 package internal
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -19,6 +20,8 @@ type consistencyCase struct {
 	Expression string          `json:"expression"`
 	Result     json.RawMessage `json:"result"`
 	Error      string          `json:"error"`
+	// CollectorError overrides Error where only the platform knows the field type.
+	CollectorError string `json:"collectorError"`
 }
 
 // Runs the cases shared with the platform; the case file describes how it is kept in sync.
@@ -32,11 +35,14 @@ func TestConsistencyCases(t *testing.T) {
 
 	eval, err := NewCELEvaluator(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
 	require.NoError(t, err)
-	evalCtx := makeContext(false, false)
+	evalCtx := makeContext(true, false)
 
 	for _, c := range file.Cases {
 		t.Run(fmt.Sprintf("%s %s", c.Kind, c.Expression), func(t *testing.T) {
 			evalResult, checkErr, evalErr := evalConsistencyCase(eval, c, &evalCtx)
+			if c.CollectorError != "" {
+				c.Error = c.CollectorError
+			}
 			switch {
 			case c.Error == "check":
 				require.Error(t, checkErr)
@@ -46,9 +52,7 @@ func TestConsistencyCases(t *testing.T) {
 			case c.Result != nil:
 				require.NoError(t, checkErr)
 				require.NoError(t, evalErr)
-				var expected any
-				require.NoError(t, json.Unmarshal(c.Result, &expected))
-				assert.Equal(t, expected, normalizeJSON(t, evalResult))
+				assert.Equal(t, decodeJSON(t, c.Result), normalizeJSON(t, evalResult))
 			default:
 				t.Fatalf("invalid case: %+v", c)
 			}
@@ -88,7 +92,15 @@ func normalizeJSON(t *testing.T, value any) any {
 	t.Helper()
 	data, err := json.Marshal(value)
 	require.NoError(t, err)
-	var normalized any
-	require.NoError(t, json.Unmarshal(data, &normalized))
-	return normalized
+	return decodeJSON(t, data)
+}
+
+// Decodes numbers as json.Number so that integers beyond float64 precision compare exactly.
+func decodeJSON(t *testing.T, data []byte) any {
+	t.Helper()
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	var decoded any
+	require.NoError(t, decoder.Decode(&decoded))
+	return decoded
 }

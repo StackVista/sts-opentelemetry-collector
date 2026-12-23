@@ -1,5 +1,5 @@
 {
-  "description": "CEL expressions that must type-check and evaluate the same on the platform and in the collector. This file is kept identical in StackVista/stackstate (stackstate-core-domain/src/test/resources/cel-consistency-cases.json) and StackVista/sts-opentelemetry-collector (connector/topologyconnector/internal/testdata/cel-consistency-cases.json): change both copies together. Each case has a field kind (string, map or bool) and either the expected result or the stage that fails (check or eval).",
+  "description": "CEL expressions that must type-check and evaluate the same on the platform and in the collector. This file is kept identical in StackVista/stackstate (stackstate-core-domain/src/test/resources/cel-consistency-cases.json) and StackVista/sts-opentelemetry-collector (connector/topologyconnector/internal/testdata/cel-consistency-cases.json): change both copies together. Each case has a field kind (string, map or bool) and either the expected result or the stage that fails (check or eval). collectorError overrides that stage in the collector, which declares OTel fields as dyn and so fails at eval where the platform's field types fail at check.",
   "cases": [
     { "kind": "string", "expression": "'abc'", "result": "abc" },
     { "kind": "string", "expression": "42", "result": "42" },
@@ -23,6 +23,7 @@
     { "kind": "string", "expression": "true", "error": "check" },
     { "kind": "string", "expression": "[1]", "error": "check" },
     { "kind": "string", "expression": "{'a': 1}", "error": "check" },
+    { "kind": "string", "expression": "span.attributes", "error": "check", "collectorError": "eval" },
     { "kind": "string", "expression": "timestamp('2024-01-01T00:00:00Z')", "error": "check" },
     { "kind": "string", "expression": "dyn(true)", "error": "eval" },
     { "kind": "string", "expression": "dyn([1])", "error": "eval" },
@@ -43,6 +44,8 @@
     { "kind": "map", "expression": "{'outer': {1: 'a'}}", "result": { "outer": { "1": "a" } } },
     { "kind": "map", "expression": "{'outer': {1: 'number', '1': 'text'}}", "error": "eval" },
     { "kind": "map", "expression": "{'outer': [{true: 'a'}]}", "error": "eval" },
+    { "kind": "map", "expression": "{'a': 9007199254740993}", "result": { "a": 9007199254740993 } },
+    { "kind": "map", "expression": "span.name", "error": "check", "collectorError": "eval" },
     { "kind": "map", "expression": "dyn('a')", "error": "eval" },
     { "kind": "map", "expression": "'a'", "error": "check" },
     { "kind": "map", "expression": "[1]", "error": "check" },
