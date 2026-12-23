@@ -32,13 +32,29 @@ func celListToStringSet(listVal ref.Val) (map[string]struct{}, ref.Val) {
 	return keys, nil
 }
 
+// stringKeyedMap returns the map argument of a custom function. Every key must be a string, also when only one is
+// looked up, so a map with mixed key types fails the same way here as in cel-go's runtime type check.
+func stringKeyedMap(function string, mapVal ref.Val) (traits.Mapper, ref.Val) {
+	mapper, ok := mapVal.(traits.Mapper)
+	if !ok {
+		return nil, types.WrapErr(fmt.Errorf("%s: map argument must be a map, got %T", function, mapVal))
+	}
+	it := mapper.Iterator()
+	for it.HasNext() == types.True {
+		if key := it.Next(); key.Type() != types.StringType {
+			return nil, types.WrapErr(fmt.Errorf("%s: map keys must be strings, got %T", function, key))
+		}
+	}
+	return mapper, nil
+}
+
 // celPickImpl implements the CEL pick(map, list) function.
 // It returns a new map containing only the keys specified in the list.
 // Keys absent from the map are silently ignored.
 func celPickImpl(mapVal, listVal ref.Val) ref.Val {
-	mapper, ok := mapVal.(traits.Mapper)
-	if !ok {
-		return types.WrapErr(fmt.Errorf("pick: first argument must be a map, got %T", mapVal))
+	mapper, errVal := stringKeyedMap("pick", mapVal)
+	if errVal != nil {
+		return errVal
 	}
 	keys, errVal := celListToStringSet(listVal)
 	if errVal != nil {
@@ -121,9 +137,9 @@ func celSelectPrefixImpl(mapVal, prefixVal ref.Val) ref.Val {
 
 // tagValues returns the values of a tag key in a map of tag keys to their values; nil when the key is absent.
 func tagValues(mapVal, keyVal ref.Val) (traits.Lister, ref.Val) {
-	mapper, ok := mapVal.(traits.Mapper)
-	if !ok {
-		return nil, types.WrapErr(fmt.Errorf("tags: receiver must be a map, got %T", mapVal))
+	mapper, errVal := stringKeyedMap("tags", mapVal)
+	if errVal != nil {
+		return nil, errVal
 	}
 	val, found := mapper.Find(keyVal)
 	if !found {
