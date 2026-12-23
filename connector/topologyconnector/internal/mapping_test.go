@@ -575,6 +575,15 @@ func TestResolveKeyValueMappings_Variants(t *testing.T) {
 		assert.Equal(t, map[string]string{"app": "cart", "l.tier": "web"}, got)
 	})
 
+	t.Run("nested keys that collide after conversion to strings fail", func(t *testing.T) {
+		got, errs := mapper.ResolvePropertyMappings([]settingsproto.OtelPropertyMapping{
+			settingsproto.NewEntriesPropertyMapping(anyExpr(`{'outer': {1: 'number', '1': 'text'}}`), nil, nil),
+		}, eval, ctx)
+		assert.Empty(t, got)
+		require.Len(t, errs, 1)
+		assert.ErrorContains(t, errs[0], "duplicate map key '1' after converting keys to strings")
+	})
+
 	t.Run("unknown kind is reported", func(t *testing.T) {
 		var mappings []settingsproto.OtelPropertyMapping
 		require.NoError(t, json.Unmarshal([]byte(`[{"kind": "other", "source": {"expression": "resource.attributes"}}]`), &mappings))
