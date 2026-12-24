@@ -830,3 +830,34 @@ func TestEvalMapExpression_PickOmit(t *testing.T) {
 		})
 	}
 }
+
+func TestOptionalVariables(t *testing.T) {
+	eval, err := NewCELEvaluator(context.Background(), makeMeteredCacheSettings(100, 30*time.Second))
+	require.NoError(t, err)
+	ctx := makeContext(false, false)
+	vars, errs := EvalVariables(eval, &ctx, &[]settingsproto.OtelVariableMapping{
+		{Name: "svc", Value: settingsproto.OtelAnyExpression{Expression: "optional.of('api')"}},
+		{Name: "missing", Value: settingsproto.OtelAnyExpression{Expression: "resource.attributes[?'not.there']"}},
+		{Name: "name", Value: settingsproto.OtelAnyExpression{Expression: "resource.attributes['service.name']"}},
+	})
+	require.Empty(t, errs)
+	ctx.Vars = vars
+
+	for expr, want := range map[string]string{
+		"vars.svc.orValue('missing')":            "api",
+		"vars.missing.orValue('default')":        "default",
+		"vars.name":                              "cart-service",
+		"'urn:' + vars.?name.orValue('missing')": "urn:cart-service",
+	} {
+		got, err := eval.EvalStringExpression(settingsproto.OtelStringExpression{Expression: expr}, &ctx)
+		require.NoError(t, err, expr)
+		assert.Equal(t, want, got, expr)
+	}
+
+	_, err = eval.EvalStringExpression(settingsproto.OtelStringExpression{Expression: "vars.svc"}, &ctx)
+	require.ErrorContains(t, err, "got an optional")
+	_, err = eval.EvalMapExpression(settingsproto.OtelAnyExpression{Expression: "vars.missing"}, &ctx)
+	require.ErrorContains(t, err, "got an optional")
+	_, err = eval.EvalBooleanExpression(settingsproto.OtelBooleanExpression{Expression: "vars.svc"}, &ctx)
+	require.ErrorContains(t, err, "got an optional")
+}

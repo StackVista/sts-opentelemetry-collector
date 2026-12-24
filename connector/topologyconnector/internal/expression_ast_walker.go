@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/google/cel-go/common/ast"
+	"github.com/google/cel-go/common/operators"
 )
 
 const (
@@ -21,12 +22,15 @@ type Reference struct {
 type ExpressionAstWalker struct {
 	References map[string]Reference
 	Literals   []interface{}
+	// macro variables in scope, which are not references
+	bound map[string]int
 }
 
 func NewExpressionAstWalker() *ExpressionAstWalker {
 	return &ExpressionAstWalker{
 		References: make(map[string]Reference),
 		Literals:   make([]interface{}, 0),
+		bound:      make(map[string]int),
 	}
 }
 
@@ -73,7 +77,10 @@ func (w *ExpressionAstWalker) walk(expr ast.Expr, insideIndex bool) {
 
 	switch expr.Kind() {
 	case ast.IdentKind:
-		// Nothing to do for a bare identifier.
+		// Identifiers at the root of a select or index are handled there; this one is read whole.
+		if name := expr.AsIdent(); w.bound[name] == 0 {
+			w.addReference(Reference{Root: name})
+		}
 
 	case ast.SelectKind:
 		if !insideIndex {
@@ -83,50 +90,58 @@ func (w *ExpressionAstWalker) walk(expr ast.Expr, insideIndex bool) {
 				w.addReference(Reference{Root: root, Path: path})
 			}
 		}
-		sel := expr.AsSelect()
-		w.walk(sel.Operand(), insideIndex)
+		if sel := expr.AsSelect(); sel.Operand().Kind() != ast.IdentKind {
+			w.walk(sel.Operand(), insideIndex)
+		}
 
 	case ast.CallKind:
 		call := expr.AsCall()
 
 		// Handle nested index or 'in' operations within the path
-		if call.FunctionName() == indexFuncName || call.FunctionName() == inFuncName {
+		if isKeyedAccess(call.FunctionName()) {
 			w.walkBinaryOpCall(call)
 			return
 		}
 
 		if call.Target() != nil {
-			w.walk(call.Target(), insideIndex)
+			w.walk(call.Target(), false)
 		}
 		for _, arg := range call.Args() {
-			w.walk(arg, insideIndex)
+			w.walk(arg, false)
 		}
 
 	case ast.ListKind:
 		list := expr.AsList()
 		for _, elem := range list.Elements() {
-			w.walk(elem, insideIndex)
+			w.walk(elem, false)
 		}
 
 	case ast.MapKind:
 		mapExpr := expr.AsMap()
 		for _, entry := range mapExpr.Entries() {
-			w.walkEntry(entry, insideIndex)
+			w.walkEntry(entry, false)
 		}
 
 	case ast.StructKind:
 		structExpr := expr.AsStruct()
 		for _, field := range structExpr.Fields() {
-			w.walkEntry(field, insideIndex)
+			w.walkEntry(field, false)
 		}
 
 	case ast.ComprehensionKind:
 		comp := expr.AsComprehension()
-		w.walk(comp.IterRange(), insideIndex)
-		w.walk(comp.AccuInit(), insideIndex)
-		w.walk(comp.LoopCondition(), insideIndex)
-		w.walk(comp.LoopStep(), insideIndex)
-		w.walk(comp.Result(), insideIndex)
+		w.walk(comp.IterRange(), false)
+		w.walk(comp.AccuInit(), false)
+		names := []string{comp.IterVar(), comp.IterVar2(), comp.AccuVar()}
+		for _, name := range names {
+			w.bound[name]++
+		}
+		w.walk(comp.LoopCondition(), false)
+		w.walk(comp.LoopStep(), false)
+		w.walk(comp.Result(), false)
+		for _, name := range names {
+			w.bound[name]--
+		}
 
 	case ast.LiteralKind:
 		lit := expr.AsLiteral()
@@ -186,7 +201,7 @@ func extractRootAndPath(expr ast.Expr) (string, []string, bool) {
 			call := expr.AsCall()
 
 			// Handle nested index or 'in' operations within the path
-			if call.FunctionName() == indexFuncName || call.FunctionName() == inFuncName {
+			if isKeyedAccess(call.FunctionName()) {
 				return extractPathFromBinaryOp(call)
 			}
 
@@ -212,7 +227,9 @@ func (w *ExpressionAstWalker) walkBinaryOpCall(call ast.CallExpr) {
 	}
 
 	// Traverse children for completeness
-	w.walk(target, true)
+	if target.Kind() != ast.IdentKind {
+		w.walk(target, true)
+	}
 	w.walk(keyExpr, false)
 
 	// Compute the concrete root and path from the target select chain
@@ -254,12 +271,20 @@ func stringLiteral(expr ast.Expr) (string, bool) {
 	return s, ok
 }
 
+func isKeyedAccess(function string) bool {
+	switch function {
+	case indexFuncName, inFuncName, operators.OptIndex, operators.OptSelect:
+		return true
+	}
+	return false
+}
+
 func getTargetAndKeyExprForBinaryOp(call ast.CallExpr) (ast.Expr, ast.Expr) {
 	var target, keyExpr ast.Expr
 
 	switch call.FunctionName() {
-	case indexFuncName:
-		// target[Key]
+	case indexFuncName, operators.OptIndex, operators.OptSelect:
+		// target[Key], target[?Key] or target.?Key
 		if len(call.Args()) == 2 {
 			target = call.Args()[0]
 			keyExpr = call.Args()[1]

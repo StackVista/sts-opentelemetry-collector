@@ -42,6 +42,14 @@ func TestStringExpressionAstWalker_Walk(t *testing.T) {
 			},
 		},
 		{
+			name: "optional field and index access",
+			expr: `span.attributes[?"http.route"].orValue("") + string(size(resource.?attributes.orValue({})))`,
+			wantRefs: []internal.Reference{
+				{Root: "span", Path: []string{"attributes", "http.route"}},
+				{Root: "resource", Path: []string{"attributes"}},
+			},
+		},
+		{
 			name: "computed attribute key references the whole attribute map",
 			expr: `resource.attributes[resource.attributes["key"]]`,
 			wantRefs: []internal.Reference{
@@ -63,6 +71,21 @@ func TestStringExpressionAstWalker_Walk(t *testing.T) {
 			wantRefs: []internal.Reference{
 				{Root: "vars", Path: []string{"key"}},
 				{Root: "log", Path: []string{"body"}},
+			},
+		},
+		{
+			name: "an input read whole in a macro references the input",
+			expr: `optional.of(resource).optMap(r, r.attributes["port"]).orValue("fallback")`,
+			wantRefs: []internal.Reference{
+				{Root: "resource"},
+				{Root: "r", Path: []string{"attributes", "port"}},
+			},
+		},
+		{
+			name: "macro variables are not references",
+			expr: `resource.attributes.exists(k, k == "a") ? "a" : "b"`,
+			wantRefs: []internal.Reference{
+				{Root: "resource", Path: []string{"attributes"}},
 			},
 		},
 	}
@@ -260,6 +283,16 @@ func TestExpressionAstWalker_GetVarReferences(t *testing.T) {
 			wantVars: []string{"serverName"},
 		},
 		{
+			name:     "single var with optional field access",
+			expr:     `"urn:" + vars.?serverName.orValue("missing")`,
+			wantVars: []string{"serverName"},
+		},
+		{
+			name:     "single var with optional index access",
+			expr:     `"urn:" + vars[?"serverName"].orValue("missing")`,
+			wantVars: []string{"serverName"},
+		},
+		{
 			name:     "multiple vars",
 			expr:     `"urn:" + vars.namespace + "/" + vars.serverName + "/" + vars.kind`,
 			wantVars: []string{"namespace", "serverName", "kind"},
@@ -278,6 +311,16 @@ func TestExpressionAstWalker_GetVarReferences(t *testing.T) {
 			name:     "var alongside other roots",
 			expr:     `resource.attributes["k"] + vars.serverName + log.attributes["x"]`,
 			wantVars: []string{"serverName"},
+		},
+		{
+			name:     "vars inside an indexed macro",
+			expr:     `['a'].map(x, vars.serverName)[0]`,
+			wantVars: []string{"serverName"},
+		},
+		{
+			name:     "vars inside an indexed condition",
+			expr:     `(vars.kind == "X" ? vars.a : vars.b)["k"]`,
+			wantVars: []string{"kind", "a", "b"},
 		},
 	}
 
