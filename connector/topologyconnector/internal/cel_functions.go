@@ -2,6 +2,7 @@ package internal
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 
 	"github.com/google/cel-go/cel"
@@ -33,11 +34,16 @@ func celListToStringSet(listVal ref.Val) (map[string]struct{}, ref.Val) {
 }
 
 // stringKeyedMap returns the map argument of a custom function. Every key must be a string, also when only one is
-// looked up, so a map with mixed key types fails the same way here as in cel-go's runtime type check.
+// looked up, so a map with mixed key types fails the same way here as in cel-go's runtime type check. Only maps that
+// can hold mixed keys, such as CEL map literals, are scanned.
 func stringKeyedMap(function string, mapVal ref.Val) (traits.Mapper, ref.Val) {
 	mapper, ok := mapVal.(traits.Mapper)
 	if !ok {
 		return nil, types.WrapErr(fmt.Errorf("%s: map argument must be a map, got %T", function, mapVal))
+	}
+	if native := reflect.TypeOf(mapper.Value()); native != nil && native.Kind() == reflect.Map &&
+		native.Key().Kind() == reflect.String {
+		return mapper, nil
 	}
 	it := mapper.Iterator()
 	for it.HasNext() == types.True {
