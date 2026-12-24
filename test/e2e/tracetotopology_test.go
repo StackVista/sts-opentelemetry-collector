@@ -143,7 +143,7 @@ func TestTraceToOtelTopology_ErrorReturnedOnIncorrectMappingConfig(t *testing.T)
 	require.Contains(
 		t,
 		errs[0].Message, // all the errors should be the same
-		"expected string type, got: map(string, dyn), for expression 'resource.attributes'",
+		"cannot convert 'map[string]interface {}' to 'string'",
 		"expected error on incorrect mapping config",
 	)
 }

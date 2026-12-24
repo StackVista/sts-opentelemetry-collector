@@ -384,45 +384,66 @@ func toStructValue(val interface{}) *structpb.Struct {
 }
 
 // toNativeValue unwraps CEL values, such as lists and maps built in an expression, into Go values.
-func toNativeValue(value interface{}) interface{} {
+func toNativeValue(value interface{}) (interface{}, error) {
 	switch v := value.(type) {
 	case ref.Val:
 		inner := v.Value()
 		if _, stillVal := inner.(ref.Val); stillVal {
-			return inner
+			return inner, nil
 		}
 		return toNativeValue(inner)
 	case []ref.Val:
-		out := make([]interface{}, len(v))
-		for i, elem := range v {
-			out[i] = toNativeValue(elem)
-		}
-		return out
+		return toNativeList(len(v), func(i int) interface{} { return v[i] })
 	case []interface{}:
-		out := make([]interface{}, len(v))
-		for i, elem := range v {
-			out[i] = toNativeValue(elem)
-		}
-		return out
+		return toNativeList(len(v), func(i int) interface{} { return v[i] })
 	case map[ref.Val]ref.Val:
 		out := make(map[string]interface{}, len(v))
 		for key, elem := range v {
-			out[fmt.Sprint(toNativeValue(key))] = toNativeValue(elem)
+			keyText, err := mapKeyString(key)
+			if err != nil {
+				return nil, err
+			}
+			if _, duplicate := out[keyText]; duplicate {
+				return nil, newCelEvaluationError("duplicate map key '%s' after converting keys to strings", keyText)
+			}
+			if out[keyText], err = toNativeValue(elem); err != nil {
+				return nil, err
+			}
 		}
-		return out
+		return out, nil
 	case map[string]interface{}:
 		out := make(map[string]interface{}, len(v))
 		for key, elem := range v {
-			out[key] = toNativeValue(elem)
+			native, err := toNativeValue(elem)
+			if err != nil {
+				return nil, err
+			}
+			out[key] = native
 		}
-		return out
+		return out, nil
 	default:
-		return value
+		return value, nil
 	}
 }
 
+func toNativeList(size int, elem func(int) interface{}) ([]interface{}, error) {
+	out := make([]interface{}, size)
+	for i := range out {
+		native, err := toNativeValue(elem(i))
+		if err != nil {
+			return nil, err
+		}
+		out[i] = native
+	}
+	return out, nil
+}
+
 func stringifyTagValue(value interface{}) (string, error) {
-	switch v := toNativeValue(value).(type) {
+	native, err := toNativeValue(value)
+	if err != nil {
+		return "", err
+	}
+	switch v := native.(type) {
 	case string:
 		return v, nil
 	case fmt.Stringer:

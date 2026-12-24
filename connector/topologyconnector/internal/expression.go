@@ -3,7 +3,6 @@ package internal
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/google/cel-go/cel"
 	"github.com/google/cel-go/common/types/ref"
@@ -394,7 +393,7 @@ func (e *CelEvaluator) validateAndCompile(
 
 	// Step 3: Generate an evaluable instance of the AST
 	if entry.Program == nil && buildProgram {
-		prog, programErr := e.env.Program(entry.CheckedAST)
+		prog, programErr := e.env.Program(entry.CheckedAST, rejectDuplicateMapKeys(entry.CheckedAST))
 		if programErr != nil {
 			entry.Error = programErr
 			return entry
@@ -411,13 +410,7 @@ func validateExpectedType(ast *cel.Ast, expectedType expressionType, expression 
 	switch expectedType {
 	case StringType:
 		switch outputKind {
-		case cel.DynKind:
-			// if a string type is expected, and the expression ends with "attributes", it references a map, which
-			// means the expression is invalid.
-			if strings.HasSuffix(expression, "attributes") {
-				return fmt.Errorf("expected string type, got: map(string, dyn), for expression '%v'", expression)
-			}
-		case cel.StringKind, cel.IntKind, cel.UintKind, cel.DoubleKind:
+		case cel.DynKind, cel.StringKind, cel.IntKind, cel.UintKind, cel.DoubleKind:
 			// acceptable types that can be stringified
 		default:
 			if outputKind != cel.StringKind {
@@ -479,8 +472,6 @@ func stringify(result interface{}) (string, error) {
 	switch v := result.(type) {
 	case string:
 		return v, nil
-	case fmt.Stringer:
-		return v.String(), nil
 	case int, int16, int32, uint64, int64, float32, float64:
 		return fmt.Sprint(v), nil
 	default:
@@ -493,14 +484,11 @@ func mapify(result interface{}) (map[string]any, error) {
 	case map[string]any:
 		return v, nil
 	case map[ref.Val]ref.Val:
-		m := make(map[string]any, len(v))
-		for key, val := range v {
-			keyStr, keyErr := stringify(key.Value())
-			if keyErr != nil {
-				return nil, newCelEvaluationError("cannot convert key of type '%T' to string: %v: ", keyErr, key.Value())
-			}
-			m[keyStr] = val.Value()
+		native, err := toNativeValue(v)
+		if err != nil {
+			return nil, err
 		}
+		m, _ := native.(map[string]any)
 		return m, nil
 	default:
 		return nil, newCelEvaluationError("expected 'map[string]any', got '%T'", result)
