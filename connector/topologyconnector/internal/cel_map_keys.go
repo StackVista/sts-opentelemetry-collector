@@ -1,6 +1,8 @@
 package internal
 
 import (
+	"github.com/google/cel-go/cel"
+	celast "github.com/google/cel-go/common/ast"
 	"github.com/google/cel-go/common/types"
 	"github.com/google/cel-go/common/types/ref"
 	"github.com/google/cel-go/interpreter"
@@ -18,27 +20,34 @@ func mapKeyString(key interface{}) (string, error) {
 	return text, nil
 }
 
-// rejectDuplicateMapKeys fails map literals that repeat a key. cel-go keeps the last value, while the platform
-// (cel-java) fails the evaluation.
-func rejectDuplicateMapKeys(i interpreter.InterpretableV2) (interpreter.InterpretableV2, error) {
-	ctor, ok := i.(interpreter.InterpretableConstructor)
-	if !ok || ctor.Type() != types.MapType {
-		return i, nil
-	}
-	initVals := ctor.InitVals()
-	keys := make([]interpreter.InterpretableV2, 0, len(initVals)/2)
-	for idx := 0; idx < len(initVals); idx += 2 {
-		keys = append(keys, initVals[idx])
-	}
-	if len(keys) < 2 {
-		return i, nil
-	}
-	return &uniqueKeyMap{InterpretableConstructor: ctor, keys: keys}, nil
+// rejectDuplicateMapKeys fails map literals that repeat a key, as the platform (cel-java) does, where cel-go keeps the
+// last value. As in cel-java, a key fails when an earlier included entry has it, and an absent optional entry is not
+// included.
+func rejectDuplicateMapKeys(checked *cel.Ast) cel.ProgramOption {
+	optionalEntries := map[int64][]bool{}
+	celast.PreOrderVisit(checked.NativeRep().Expr(), celast.NewExprVisitor(func(e celast.Expr) {
+		if e.Kind() != celast.MapKind {
+			return
+		}
+		entries := e.AsMap().Entries()
+		optional := make([]bool, len(entries))
+		for idx, entry := range entries {
+			optional[idx] = entry.AsMapEntry().IsOptional()
+		}
+		optionalEntries[e.ID()] = optional
+	}))
+	return cel.CustomDecoratorV2(func(i interpreter.InterpretableV2) (interpreter.InterpretableV2, error) {
+		ctor, ok := i.(interpreter.InterpretableConstructor)
+		if !ok || ctor.Type() != types.MapType || len(ctor.InitVals()) < 4 {
+			return i, nil
+		}
+		return &uniqueKeyMap{InterpretableConstructor: ctor, optional: optionalEntries[i.ID()]}, nil
+	})
 }
 
 type uniqueKeyMap struct {
 	interpreter.InterpretableConstructor
-	keys []interpreter.InterpretableV2
+	optional []bool
 }
 
 func (m *uniqueKeyMap) Eval(activation interpreter.Activation) ref.Val {
@@ -46,16 +55,26 @@ func (m *uniqueKeyMap) Eval(activation interpreter.Activation) ref.Val {
 }
 
 func (m *uniqueKeyMap) Exec(frame *interpreter.ExecutionFrame) ref.Val {
-	seen := make(map[ref.Val]struct{}, len(m.keys))
-	for _, key := range m.keys {
-		val := key.Exec(frame)
-		if types.IsUnknownOrError(val) {
+	initVals := m.InitVals()
+	included := make(map[ref.Val]struct{}, len(initVals)/2)
+	for idx := 0; idx < len(initVals); idx += 2 {
+		key := initVals[idx].Exec(frame)
+		if types.IsUnknownOrError(key) {
 			break
 		}
-		if _, duplicate := seen[val]; duplicate {
-			return types.NewErr("duplicate map key '%v'", val.Value())
+		if _, duplicate := included[key]; duplicate {
+			return types.NewErr("duplicate map key '%v'", key.Value())
 		}
-		seen[val] = struct{}{}
+		if entry := idx / 2; entry < len(m.optional) && m.optional[entry] {
+			val, isOptional := initVals[idx+1].Exec(frame).(*types.Optional)
+			if !isOptional {
+				break
+			}
+			if !val.HasValue() {
+				continue
+			}
+		}
+		included[key] = struct{}{}
 	}
 	return m.InterpretableConstructor.Exec(frame)
 }

@@ -393,7 +393,7 @@ func (e *CelEvaluator) validateAndCompile(
 
 	// Step 3: Generate an evaluable instance of the AST
 	if entry.Program == nil && buildProgram {
-		prog, programErr := e.env.Program(entry.CheckedAST, cel.CustomDecoratorV2(rejectDuplicateMapKeys))
+		prog, programErr := e.env.Program(entry.CheckedAST, rejectDuplicateMapKeys(entry.CheckedAST))
 		if programErr != nil {
 			entry.Error = programErr
 			return entry
