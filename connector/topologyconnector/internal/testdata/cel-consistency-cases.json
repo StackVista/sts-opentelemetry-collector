@@ -45,6 +45,7 @@
     { "kind": "string", "expression": "string(duration('1.5s'))", "result": "1.5s" },
     { "kind": "string", "expression": "string(duration('-1.5s'))", "result": "-1.5s" },
     { "kind": "string", "expression": "string(duration('1ns'))", "result": "0.000000001s" },
+    { "kind": "string", "expression": "string(duration('0.999999999s'))", "result": "0.999999999s" },
     { "kind": "string", "expression": "string(duration('100000000.000000001s'))", "result": "100000000s" },
     { "kind": "string", "expression": "string(dyn(timestamp('2024-01-02T03:04:05.5+01:00')))", "result": "2024-01-02T02:04:05.5Z" },
     { "kind": "string", "expression": "string(dyn(duration('1.5s')))", "result": "1.5s" },
