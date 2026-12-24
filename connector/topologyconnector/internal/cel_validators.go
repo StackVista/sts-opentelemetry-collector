@@ -4,10 +4,13 @@ import (
 	"github.com/google/cel-go/cel"
 	"github.com/google/cel-go/common/ast"
 	"github.com/google/cel-go/common/operators"
+	"github.com/google/cel-go/common/types"
 )
 
 func celValidators() cel.EnvOption {
-	return cel.ASTValidators(unsupportedFunctionValidator{}, varsAccessValidator{}, macroVariableValidator{})
+	return cel.ASTValidators(
+		unsupportedFunctionValidator{}, varsAccessValidator{}, macroVariableValidator{}, tagFunctionReceiverValidator{},
+	)
 }
 
 // Rejects functions that the platform's cel-java does not offer or that behave differently there.
@@ -31,6 +34,41 @@ func (unsupportedFunctionValidator) Validate(_ *cel.Env, _ cel.ValidatorConfig, 
 			iss.ReportErrorAtID(call.ID(), "%s", unsupported.message)
 		}
 	}
+}
+
+// tags.contains and tags.singleValue take a map<string, list<string>> as on the platform. They are declared on
+// map<string, dyn> because cel-go checks a declared map type at evaluation against one arbitrary entry, which made
+// maps with mixed values fail at random; this check rejects what the platform's declaration rejects instead.
+type tagFunctionReceiverValidator struct{}
+
+func (tagFunctionReceiverValidator) Name() string {
+	return "sts.tagFunctionReceiver"
+}
+
+func (tagFunctionReceiverValidator) Validate(_ *cel.Env, _ cel.ValidatorConfig, a *ast.AST, iss *cel.Issues) {
+	root := ast.NavigateAST(a)
+	for _, function := range []string{"contains", "singleValue"} {
+		for _, call := range ast.MatchDescendants(root, ast.FunctionMatcher(function)) {
+			if !call.AsCall().IsMemberFunction() {
+				continue
+			}
+			receiver := a.GetType(call.AsCall().Target().ID())
+			if receiver.Kind() == types.MapKind && !isTagValuesType(receiver.Parameters()[1]) {
+				iss.ReportErrorAtID(call.ID(), "%s needs a map<string, list<string>>, got %s", function, receiver)
+			}
+		}
+	}
+}
+
+func isTagValuesType(t *types.Type) bool {
+	if t.Kind() == types.DynKind {
+		return true
+	}
+	if t.Kind() != types.ListKind {
+		return false
+	}
+	element := t.Parameters()[0].Kind()
+	return element == types.DynKind || element == types.StringKind
 }
 
 // Rejects reading vars other than by a literal name. DELETE and span lookup only evaluate the variables an
