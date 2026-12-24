@@ -186,8 +186,9 @@ func NewCELEvaluator(ctx context.Context, cacheSettings metrics.MeteredCacheSett
 		// Note: Dot notation (span.attributes.key) works without OptionalTypes, but bracket notation requires it.
 		cel.OptionalTypes(),
 		ext.Strings(), // enables string manipulation functions (matches, startsWith, endsWith, etc.)
+		celValidators(),
 	}, celCustomFunctions()...)
-	env, err := cel.NewEnv(envOpts...)
+	env, err := cel.NewCustomEnv(append(celStdLib(), envOpts...)...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create CEL environment: %w", err)
 	}
