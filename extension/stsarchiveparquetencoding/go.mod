@@ -6,11 +6,11 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/parquet-go/parquet-go v0.34.0
 	github.com/stackvista/sts-opentelemetry-collector/exporter/clickhousestsexporter v0.0.0
-	go.opentelemetry.io/collector/component v1.72.0
-	go.opentelemetry.io/collector/extension v1.72.0
-	go.opentelemetry.io/collector/pdata v1.72.0
-	go.opentelemetry.io/collector/pdata/xpdata v0.166.0
-	go.opentelemetry.io/otel/metric v1.47.0
+	go.opentelemetry.io/collector/component v1.73.0
+	go.opentelemetry.io/collector/extension v1.73.0
+	go.opentelemetry.io/collector/pdata v1.73.0
+	go.opentelemetry.io/collector/pdata/xpdata v0.167.0
+	go.opentelemetry.io/otel/metric v1.48.0
 	google.golang.org/grpc v1.86.0
 )
 
@@ -26,10 +26,10 @@ require (
 	github.com/parquet-go/jsonlite v1.5.7 // indirect
 	github.com/pierrec/lz4/v4 v4.1.35 // indirect
 	github.com/twpayne/go-geom v1.6.1 // indirect
-	go.opentelemetry.io/collector/featuregate v1.72.0 // indirect
-	go.opentelemetry.io/collector/internal/componentalias v0.166.0 // indirect
-	go.opentelemetry.io/otel v1.47.0 // indirect
-	go.opentelemetry.io/otel/trace v1.47.0 // indirect
+	go.opentelemetry.io/collector/featuregate v1.73.0 // indirect
+	go.opentelemetry.io/collector/internal/componentalias v0.167.0 // indirect
+	go.opentelemetry.io/otel v1.48.0 // indirect
+	go.opentelemetry.io/otel/trace v1.48.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	go.uber.org/zap v1.28.0 // indirect
 	golang.org/x/net v0.64.0 // indirect
