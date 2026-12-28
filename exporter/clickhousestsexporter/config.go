@@ -25,6 +25,9 @@ type Config struct {
 
 	// Endpoint is the clickhouse endpoint.
 	Endpoint string `mapstructure:"endpoint"`
+	// ShardCluster enables native-protocol writes to replicas discovered in system.clusters.
+	ShardCluster         string        `mapstructure:"shard_cluster"`
+	ShardRefreshInterval time.Duration `mapstructure:"shard_refresh_interval"`
 	// Username is the authentication username.
 	Username string `mapstructure:"username"`
 	// Username is the authentication password.
@@ -105,10 +108,15 @@ func (cfg *Config) Validate() error {
 
 	// Validate DSN with clickhouse driver.
 	// Last chance to catch invalid config.
-	if _, e := clickhouse.ParseDSN(dsn); e != nil {
+	if opts, e := clickhouse.ParseDSN(dsn); e != nil {
 		err = errors.Join(err, e)
+	} else if cfg.ShardCluster != "" && opts.Protocol != clickhouse.Native {
+		err = errors.Join(err, errors.New("shard_cluster requires a native ClickHouse endpoint"))
 	}
 
+	if cfg.ShardRefreshInterval < 0 {
+		err = errors.Join(err, errors.New("shard_refresh_interval must be nonnegative"))
+	}
 	return err
 }
 

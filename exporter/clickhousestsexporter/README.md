@@ -371,6 +371,39 @@ Processing:
     - `max_elapsed_time` (default = 300s): The maximum amount of time spent trying to send a batch; ignored if `enabled`
       is `false`
 
+## Sharded logs and spans
+
+Set `shard_cluster` to the cluster name in ClickHouse to write logs and typed v1 spans directly to local tables.
+For example, the following settings enable routing for an existing cluster named `default`:
+
+```yaml
+exporters:
+  clickhousests:
+    endpoint: tcp://clickhouse:9000
+    database: otel
+    shard_cluster: default
+    shard_refresh_interval: 1m
+    trace_storage_format: typed_v1
+    create_traces_table: false
+    create_resources_table: false
+```
+
+The exporter reads `system.clusters` at startup and refreshes it every minute by default.
+The configured user needs read access to this table, and the collector must be able to reach each advertised native host and port.
+A failed refresh retains the last successful topology. The endpoint also receives the resource table inserts.
+For shard-local queries that join resource metadata, configure the resource tables to replicate across all nodes.
+
+Within each incoming batch, the exporter groups facts by shard and picks a random replica for each insert.
+Both signals use the raw 16-byte OTLP trace ID. For equal-weight shards the zero-based destination is
+`jumpConsistentHash(xxHash64(TraceId), shard_count)`, in ClickHouse shard-number order.
+An all-zero trace ID uses per-record round robin. Append new shards at the end to minimize remapping.
+When the shard count changes, a trace assigned to the new shard can have records on both its original and new shards.
+Queries spanning a topology change must cover both placements.
+
+On a replica write error, the exporter tries another replica of that shard within the export timeout.
+The collector retries unacknowledged records. An insert whose acknowledgement was lost can be duplicated.
+Records without a trace ID participate in round robin again on a collector retry.
+
 ## TLS
 
 The exporter supports TLS. To enable TLS, you need to specify the `secure=true` query parameter in the `endpoint` URL or

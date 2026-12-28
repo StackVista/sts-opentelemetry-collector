@@ -28,6 +28,7 @@ const (
 )
 
 type LogsExporter struct {
+	router            *shardRouter[logRow]
 	conn              driver.Conn
 	insertSQL         string
 	resourceInsertSQL string
@@ -86,25 +87,45 @@ func NewLogsExporter(set component.TelemetrySettings, cfg *Config) (*LogsExporte
 		_ = conn.Close()
 		return nil, err
 	}
-	return &LogsExporter{
+	exp := &LogsExporter{
 		conn: conn, insertSQL: renderInsertLogsSQL(cfg),
 		resourceInsertSQL: fmt.Sprintf(insertLogResourcesSQLTemplate, cfg.LogsResourcesTableName),
 		writtenResources:  writtenResources, telemetry: telemetry,
-	}, nil
+	}
+	if cfg.ShardCluster != "" {
+		exp.router, err = newShardRouter(cfg, conn, set.Logger,
+			func(row logRow) pcommon.TraceID { return row.traceID }, exp.writeLogs)
+		if err != nil {
+			_ = conn.Close()
+			return nil, err
+		}
+	}
+	return exp, nil
 }
 
-func (e *LogsExporter) Start(_ context.Context, _ component.Host) error { return nil }
+func (e *LogsExporter) Start(ctx context.Context, _ component.Host) error {
+	if e.router != nil {
+		return e.router.start(ctx)
+	}
+	return nil
+}
 
-func (e *LogsExporter) Shutdown(_ context.Context) error { return e.conn.Close() }
+func (e *LogsExporter) Shutdown(_ context.Context) error {
+	if e.router != nil {
+		return errors.Join(e.router.close(), e.conn.Close())
+	}
+	return e.conn.Close()
+}
 
 type logRow struct {
+	source            recordPosition
 	sourceTimestamp   time.Time
 	observedTimestamp time.Time
 	resource          *logResourceModel
 	scopeName         string
 	scopeVersion      string
 	scopeAttributes   logfields.Attributes
-	traceID           string
+	traceID           pcommon.TraceID
 	spanID            string
 	traceFlags        uint8
 	severityText      string
@@ -134,7 +155,15 @@ func (e *LogsExporter) PushLogsData(ctx context.Context, ld plog.Logs) error {
 	if err := e.insertResources(ctx, resources); err != nil {
 		return fmt.Errorf("insert log resources: %w", err)
 	}
-	if err := e.insertLogs(ctx, rows); err != nil {
+	if e.router != nil {
+		failed, err := e.router.push(ctx, rows)
+		if err != nil {
+			appendFailedLogs(ld, stats.rejected, failed)
+			return consumererror.NewLogs(err, stats.rejected)
+		}
+		return rejection
+	}
+	if err := e.writeLogs(ctx, e.conn, rows); err != nil {
 		return err
 	}
 	return rejection
@@ -174,8 +203,8 @@ func (e *LogsExporter) insertResources(ctx context.Context, resources []*logReso
 	return nil
 }
 
-func (e *LogsExporter) insertLogs(ctx context.Context, rows []logRow) error {
-	batch, err := e.conn.PrepareBatch(ctx, e.insertSQL)
+func (e *LogsExporter) writeLogs(ctx context.Context, conn driver.Conn, rows []logRow) error {
+	batch, err := conn.PrepareBatch(ctx, e.insertSQL)
 	if err != nil {
 		return fmt.Errorf("prepare logs: %w", err)
 	}
@@ -184,7 +213,7 @@ func (e *LogsExporter) insertLogs(ctx context.Context, rows []logRow) error {
 		if err := batch.Append(
 			row.sourceTimestamp, row.observedTimestamp, row.resource.resourceRef, row.resource.serviceName,
 			row.scopeName, row.scopeVersion, scope.Strings, scope.Ints, scope.Doubles, scope.Bools, scope.Other,
-			row.traceID, row.spanID, row.traceFlags, row.severityText, row.severityNumber,
+			string(row.traceID[:]), row.spanID, row.traceFlags, row.severityText, row.severityNumber,
 			row.eventName, row.body, row.bodyOther,
 			record.Strings, record.Ints, record.Doubles, record.Bools, record.Other, row.resource.authScope,
 		); err != nil {
@@ -285,10 +314,11 @@ resourceLoop:
 				}
 				traceID, spanID := record.TraceID(), record.SpanID()
 				rows = append(rows, logRow{
+					source:          recordPosition{i, j, k},
 					sourceTimestamp: record.Timestamp().AsTime(), observedTimestamp: record.ObservedTimestamp().AsTime(),
 					resource:  resource,
 					scopeName: scope.Name(), scopeVersion: scope.Version(), scopeAttributes: scopeAttributes,
-					traceID: string(traceID[:]), spanID: string(spanID[:]), traceFlags: uint8(record.Flags() & 0xff),
+					traceID: traceID, spanID: string(spanID[:]), traceFlags: uint8(record.Flags() & 0xff),
 					severityText: record.SeverityText(), severityNumber: severity, eventName: record.EventName(),
 					body: body, bodyOther: bodyOther,
 					logAttributes: attributes,

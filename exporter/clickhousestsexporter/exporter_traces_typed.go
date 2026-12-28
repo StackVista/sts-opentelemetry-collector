@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
+	"go.uber.org/zap"
 )
 
 // Column order follows StackState's generated otel_spans_schema.sql. The backend owns DDL and TTLs.
@@ -28,6 +29,7 @@ const insertTypedSpanResourcesSQL = `INSERT INTO otel_resources_v1
 	(Timestamp, ResourceRef, Strings, Ints, Doubles, Bools, Other, AuthScope)`
 
 type typedTracesExporter struct {
+	router           *shardRouter[typedSpanRow]
 	conn             driver.Conn
 	writtenResources *lru.Cache[uuid.UUID, spanResourceVersion]
 }
@@ -37,7 +39,7 @@ type spanResourceVersion struct {
 	timestamp time.Time
 }
 
-func newTypedTracesExporter(cfg *Config) (*typedTracesExporter, error) {
+func newTypedTracesExporter(cfg *Config, logger *zap.Logger) (*typedTracesExporter, error) {
 	conn, err := newClickhouseConn(cfg)
 	if err != nil {
 		return nil, err
@@ -47,7 +49,16 @@ func newTypedTracesExporter(cfg *Config) (*typedTracesExporter, error) {
 		_ = conn.Close()
 		return nil, err
 	}
-	return &typedTracesExporter{conn: conn, writtenResources: cache}, nil
+	exp := &typedTracesExporter{conn: conn, writtenResources: cache}
+	if cfg.ShardCluster != "" {
+		exp.router, err = newShardRouter(cfg, conn, logger,
+			func(row typedSpanRow) pcommon.TraceID { return row.span.TraceID() }, exp.writeSpans)
+		if err != nil {
+			_ = conn.Close()
+			return nil, err
+		}
+	}
+	return exp, nil
 }
 
 type spanResourceModel struct {
@@ -74,6 +85,7 @@ func newSpanResourceModel(resource pcommon.Resource) (*spanResourceModel, error)
 }
 
 type typedSpanRow struct {
+	source          recordPosition
 	span            ptrace.Span
 	resource        *spanResourceModel
 	scope           pcommon.InstrumentationScope
@@ -239,6 +251,7 @@ func typedSpanRows(td ptrace.Traces) spanRowsResult {
 				if start := row.span.StartTimestamp().AsTime(); start.After(resource.latestSpanStart) {
 					resource.latestSpanStart = start
 				}
+				row.source = recordPosition{i, j, k}
 				result.rows = append(result.rows, row)
 			}
 		}
@@ -259,7 +272,15 @@ func (e *typedTracesExporter) push(ctx context.Context, td ptrace.Traces) error 
 	if err := e.insertResources(ctx, result.resources); err != nil {
 		return fmt.Errorf("insert span resources: %w", err)
 	}
-	if err := e.insertSpans(ctx, result.rows); err != nil {
+	if e.router != nil {
+		failed, err := e.router.push(ctx, result.rows)
+		if err != nil {
+			appendFailedSpans(td, result.rejected, failed)
+			return consumererror.NewTraces(err, result.rejected)
+		}
+		return rejection
+	}
+	if err := e.writeSpans(ctx, e.conn, result.rows); err != nil {
 		return err
 	}
 	return rejection
@@ -316,8 +337,8 @@ func (e *typedTracesExporter) insertResources(ctx context.Context, resources []*
 	return nil
 }
 
-func (e *typedTracesExporter) insertSpans(ctx context.Context, rows []typedSpanRow) error {
-	batch, err := e.conn.PrepareBatch(ctx, insertTypedSpansSQL)
+func (e *typedTracesExporter) writeSpans(ctx context.Context, conn driver.Conn, rows []typedSpanRow) error {
+	batch, err := conn.PrepareBatch(ctx, insertTypedSpansSQL)
 	if err != nil {
 		return fmt.Errorf("prepare typed spans: %w", err)
 	}
