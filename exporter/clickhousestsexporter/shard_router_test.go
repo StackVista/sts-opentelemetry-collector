@@ -3,15 +3,21 @@ package clickhousestsexporter
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net"
 	"testing"
+	"time"
 
+	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/component/componenttest"
 	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/pdata/pcommon"
+	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 func TestTraceShardPlacement(t *testing.T) {
@@ -72,9 +78,9 @@ func TestShardBatchFailsOverWithinShard(t *testing.T) {
 	var attempted []driver.Conn
 	r := shardRouter[pcommon.TraceID]{
 		shards: [][]string{{"a", "b"}, {"c"}}, conns: map[string]driver.Conn{"a": first, "b": second, "c": other},
-		traceID: func(id pcommon.TraceID) pcommon.TraceID { return id },
-		write: func(_ context.Context, conn driver.Conn, rows []pcommon.TraceID) error {
-			require.Len(t, rows, 2)
+		traceID: func(id *pcommon.TraceID) pcommon.TraceID { return *id },
+		write: func(_ context.Context, conn driver.Conn, rows rowBatch[pcommon.TraceID]) error {
+			require.Len(t, rows.indexes, 2)
 			attempted = append(attempted, conn)
 			if len(attempted) == 1 {
 				return errors.New("replica unavailable")
@@ -94,9 +100,12 @@ func TestShardBatchFailsOverWithinShard(t *testing.T) {
 
 func TestShardedWritersRetryOnlyFailedRecords(t *testing.T) {
 	cfg := &Config{Endpoint: "tcp://localhost:9000", ShardCluster: "test", LogsTableName: "otel_logs_v1", LogsResourcesTableName: "otel_logs_resources_v1", TraceStorageFormat: TraceStorageFormatTypedV1}
-	logs, err := NewLogsExporter(componenttest.NewNopTelemetrySettings(), cfg)
+	settings := componenttest.NewNopTelemetrySettings()
+	core, warnings := observer.New(zap.WarnLevel)
+	settings.Logger = zap.New(core)
+	logs, err := NewLogsExporter(settings, cfg)
 	require.NoError(t, err)
-	traces, err := NewTracesExporter(zap.NewNop(), cfg)
+	traces, err := NewTracesExporter(settings.Logger, cfg)
 	require.NoError(t, err)
 	// Keep the writers and replace their transport with recording connections.
 	require.NoError(t, logs.conn.Close())
@@ -121,6 +130,25 @@ func TestShardedWritersRetryOnlyFailedRecords(t *testing.T) {
 		span := scope.Spans().AppendEmpty()
 		span.SetTraceID(id)
 	}
+	bad, err := (&plog.JSONUnmarshaler{}).UnmarshalLogs([]byte(`{"resourceLogs":[{"scopeLogs":[{"logRecords":[{
+		"timeUnixNano":"1","attributes":[{"key":"dup","value":{"intValue":"1"}},{"key":"dup","value":{"intValue":"2"}}]
+	}]}]}]}`))
+	require.NoError(t, err)
+	invalid := bad.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0)
+	invalid.CopyTo(ld.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().AppendEmpty())
+	invalid.Attributes().CopyTo(scope.Spans().AppendEmpty().Attributes())
+	ld.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().AppendEmpty() // no timestamp
+
+	metadata.failPrepareAt = "INSERT"
+	var metadataLogs consumererror.Logs
+	var metadataSpans consumererror.Traces
+	require.ErrorAs(t, logs.PushLogsData(t.Context(), ld), &metadataLogs)
+	require.ErrorAs(t, traces.PushTraceData(t.Context(), td), &metadataSpans)
+	require.Equal(t, 3, metadataLogs.Data().LogRecordCount())
+	require.Equal(t, 3, metadataSpans.Data().SpanCount())
+	require.Empty(t, healthy.batches)
+	require.Empty(t, unavailable.batches)
+	metadata.failPrepareAt = ""
 	var logErr consumererror.Logs
 	require.ErrorAs(t, logs.PushLogsData(t.Context(), ld), &logErr)
 	var spanErr consumererror.Traces
@@ -129,8 +157,12 @@ func TestShardedWritersRetryOnlyFailedRecords(t *testing.T) {
 	require.Equal(t, 2, spanErr.Data().SpanCount())
 	require.Equal(t, scope.SchemaUrl(), spanErr.Data().ResourceSpans().At(0).ScopeSpans().At(0).SchemaUrl())
 	require.Equal(t, ld.ResourceLogs().At(0).SchemaUrl(), logErr.Data().ResourceLogs().At(0).SchemaUrl())
-	require.Equal(t, 3, ld.LogRecordCount())
-	require.Equal(t, 3, td.SpanCount())
+	for i := range 2 {
+		require.Equal(t, pcommon.TraceID{2}, logErr.Data().ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(i).TraceID())
+		require.Equal(t, pcommon.TraceID{2}, spanErr.Data().ResourceSpans().At(0).ScopeSpans().At(0).Spans().At(i).TraceID())
+	}
+	require.Equal(t, 5, ld.LogRecordCount())
+	require.Equal(t, 4, td.SpanCount())
 	require.Len(t, metadata.batches, 2)
 	require.Len(t, healthy.batches, 2)
 	require.Len(t, unavailable.batches, 2)
@@ -142,4 +174,72 @@ func TestShardedWritersRetryOnlyFailedRecords(t *testing.T) {
 	require.Len(t, unavailable.batches, 4)
 	require.Len(t, unavailable.batches[2].rows, 2)
 	require.Len(t, unavailable.batches[3].rows, 2)
+	require.Equal(t, 4, warnings.Len())
+	for _, entry := range warnings.All() {
+		require.EqualValues(t, 1, entry.ContextMap()["records"])
+		require.Contains(t, entry.ContextMap()["error"], "duplicate attribute key")
+	}
+}
+
+func TestShardReplicaHandshakeTimeout(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = listener.Close() }()
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		conn, err := listener.Accept()
+		if err == nil {
+			accepted <- conn
+		}
+		close(accepted)
+	}()
+	pool, err := clickhouse.Open(&clickhouse.Options{Addr: []string{listener.Addr().String()}, DialTimeout: time.Minute, DialStrategy: dialReplica})
+	require.NoError(t, err)
+	defer func() { _ = pool.Close() }()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	calls := 0
+	router := shardRouter[int]{shards: [][]string{{"a", "b"}}, write: func(attempt context.Context, _ driver.Conn, _ rowBatch[int]) error {
+		calls++
+		end, _ := ctx.Deadline()
+		attemptEnd, _ := attempt.Deadline()
+		require.Equal(t, end, attemptEnd)
+		if calls == 1 {
+			return pool.Ping(attempt)
+		}
+		return attempt.Err()
+	}}
+	_, err = router.push(ctx, []int{1})
+	require.NoError(t, err)
+	require.Equal(t, 2, calls)
+	select {
+	case conn := <-accepted:
+		require.NotNil(t, conn)
+		require.NoError(t, conn.Close())
+	case <-ctx.Done():
+		t.Fatal("the stalled replica did not accept a connection")
+	}
+}
+
+func BenchmarkShardPartition(b *testing.B) {
+	for _, count := range []int{1, 4} {
+		b.Run(fmt.Sprintf("%d-shards", count), func(b *testing.B) {
+			rows := make([]typedSpanRow, 40000)
+			router := shardRouter[typedSpanRow]{
+				shards:  make([][]string, count),
+				traceID: func(*typedSpanRow) pcommon.TraceID { return pcommon.TraceID{} },
+				write:   func(context.Context, driver.Conn, rowBatch[typedSpanRow]) error { return nil },
+			}
+			for i := range router.shards {
+				router.shards[i] = []string{"test"}
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for range b.N {
+				if _, err := router.push(b.Context(), rows); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
 }

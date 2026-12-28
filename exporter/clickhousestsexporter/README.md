@@ -401,7 +401,10 @@ When the shard count changes, a trace assigned to the new shard can have records
 Queries spanning a topology change must cover both placements.
 
 On a replica write error, the exporter tries another replica of that shard within the export timeout.
-The collector retries unacknowledged records. An insert whose acknowledgement was lost can be duplicated.
+When several replicas remain, establishing a new connection gets a share of the remaining export time.
+An established connection can use the full remaining time for its insert.
+If a write fails, the collector retries only valid, unacknowledged records. When the same batch also contains
+invalid records, the exporter logs their count and validation error. An insert whose acknowledgement was lost can be duplicated.
 Records without a trace ID participate in round robin again on a collector retry.
 
 ## TLS

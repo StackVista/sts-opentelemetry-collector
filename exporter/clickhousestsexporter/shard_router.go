@@ -18,14 +18,36 @@ import (
 	"go.uber.org/zap"
 )
 
+// A nil index slice selects all rows in their original order.
+type rowBatch[T any] struct {
+	rows    []T
+	indexes []int
+}
+
+func (b rowBatch[T]) all(yield func(*T) bool) {
+	if b.indexes == nil {
+		for i := range b.rows {
+			if !yield(&b.rows[i]) {
+				return
+			}
+		}
+		return
+	}
+	for _, i := range b.indexes {
+		if !yield(&b.rows[i]) {
+			return
+		}
+	}
+}
+
 type shardRouter[T any] struct {
 	cluster  string
 	interval time.Duration
 	logger   *zap.Logger
 	discover func(context.Context) ([][]string, error)
 	open     func(string) (driver.Conn, error)
-	traceID  func(T) pcommon.TraceID
-	write    func(context.Context, driver.Conn, []T) error
+	traceID  func(*T) pcommon.TraceID
+	write    func(context.Context, driver.Conn, rowBatch[T]) error
 
 	mu     sync.RWMutex // In-flight writes retain their replica pools until the batch completes.
 	shards [][]string
@@ -35,8 +57,8 @@ type shardRouter[T any] struct {
 	wg     sync.WaitGroup
 }
 
-func newShardRouter[T any](cfg *Config, seed driver.Conn, logger *zap.Logger, traceID func(T) pcommon.TraceID,
-	write func(context.Context, driver.Conn, []T) error) (*shardRouter[T], error) {
+func newShardRouter[T any](cfg *Config, seed driver.Conn, logger *zap.Logger, traceID func(*T) pcommon.TraceID,
+	write func(context.Context, driver.Conn, rowBatch[T]) error) (*shardRouter[T], error) {
 	dsn, err := cfg.BuildDSN(cfg.Database)
 	if err != nil {
 		return nil, err
@@ -61,9 +83,26 @@ func newShardRouter[T any](cfg *Config, seed driver.Conn, logger *zap.Logger, tr
 		open: func(addr string) (driver.Conn, error) {
 			replica := *opts
 			replica.Addr = []string{addr}
+			replica.DialStrategy = dialReplica
 			return clickhouse.Open(&replica)
 		},
 	}, nil
+}
+
+type replicaDialDeadlineKey struct{}
+
+func dialReplica(ctx context.Context, id int, opts *clickhouse.Options, dial clickhouse.Dial) (clickhouse.DialResult, error) {
+	if deadline, ok := ctx.Value(replicaDialDeadlineKey{}).(time.Time); ok {
+		// The native driver applies DialTimeout separately to TCP/TLS setup and the ClickHouse handshake.
+		phaseTimeout := time.Until(deadline) / 2
+		if phaseTimeout <= 0 {
+			return clickhouse.DialResult{}, context.DeadlineExceeded
+		}
+		local := *opts
+		local.DialTimeout = min(opts.DialTimeout, phaseTimeout)
+		opts = &local
+	}
+	return clickhouse.DefaultDialStrategy(ctx, id, opts, dial)
 }
 
 func discoverShards(ctx context.Context, seed driver.Conn, cluster string) ([][]string, error) {
@@ -185,42 +224,48 @@ func (r *shardRouter[T]) shardFor(id pcommon.TraceID, count int) int {
 	return int(bucket)
 }
 
-func (r *shardRouter[T]) push(ctx context.Context, rows []T) ([]T, error) {
+func (r *shardRouter[T]) push(ctx context.Context, rows []T) (rowBatch[T], error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	if len(r.shards) == 0 {
-		return rows, errors.New("ClickHouse shard topology is unavailable")
+		return rowBatch[T]{rows: rows}, errors.New("ClickHouse shard topology is unavailable")
 	}
 	if len(r.shards) == 1 {
-		if err := r.writeShard(ctx, 0, rows); err != nil {
-			return rows, err
+		if err := r.writeShard(ctx, 0, rowBatch[T]{rows: rows}); err != nil {
+			return rowBatch[T]{rows: rows}, err
 		}
-		return nil, nil
+		return rowBatch[T]{}, nil
 	}
-	batches := make([][]T, len(r.shards))
-	for _, row := range rows {
-		shard := r.shardFor(r.traceID(row), len(batches))
-		batches[shard] = append(batches[shard], row)
+	batches := make([][]int, len(r.shards))
+	for i := range rows {
+		shard := r.shardFor(r.traceID(&rows[i]), len(batches))
+		if batches[shard] == nil {
+			batches[shard] = make([]int, 0, len(rows)/len(batches))
+		}
+		batches[shard] = append(batches[shard], i)
 	}
 	// A slow shard must not exhaust the export timeout for healthy shards.
 	var wg sync.WaitGroup
 	errs := make([]error, len(batches))
 	for shard, batch := range batches {
 		if len(batch) > 0 {
-			wg.Go(func() { errs[shard] = r.writeShard(ctx, shard, batch) })
+			wg.Go(func() { errs[shard] = r.writeShard(ctx, shard, rowBatch[T]{rows: rows, indexes: batch}) })
 		}
 	}
 	wg.Wait()
-	var failed []T
+	var failed []int
 	for shard, err := range errs {
 		if err != nil {
 			failed = append(failed, batches[shard]...)
 		}
 	}
-	return failed, errors.Join(errs...)
+	if len(failed) == 0 {
+		return rowBatch[T]{}, nil
+	}
+	return rowBatch[T]{rows: rows, indexes: failed}, errors.Join(errs...)
 }
 
-func (r *shardRouter[T]) writeShard(ctx context.Context, shard int, batch []T) error {
+func (r *shardRouter[T]) writeShard(ctx context.Context, shard int, batch rowBatch[T]) error {
 	replicas := r.shards[shard]
 	start := rand.IntN(len(replicas)) //nolint:gosec // Random load balancing.
 	var failures error
@@ -229,7 +274,15 @@ func (r *shardRouter[T]) writeShard(ctx context.Context, shard int, batch []T) e
 			return err
 		}
 		addr := replicas[(start+offset)%len(replicas)]
-		if err := r.write(ctx, r.conns[addr], batch); err != nil {
+		attempt := ctx
+		if left := len(replicas) - offset; left > 1 {
+			if end, ok := ctx.Deadline(); ok {
+				now := time.Now()
+				dialEnd := now.Add(end.Sub(now) / time.Duration(left))
+				attempt = context.WithValue(ctx, replicaDialDeadlineKey{}, dialEnd)
+			}
+		}
+		if err := r.write(attempt, r.conns[addr], batch); err != nil {
 			failures = errors.Join(failures, fmt.Errorf("replica %s: %w", addr, err))
 		} else {
 			return nil

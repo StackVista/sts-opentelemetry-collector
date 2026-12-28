@@ -8,10 +8,11 @@ import (
 type recordPosition struct{ resource, scope, record int }
 
 //nolint:dupl // Logs and spans have distinct pdata group types.
-func appendFailedLogs(src, dst plog.Logs, failed []logRow) {
+func retryLogs(src plog.Logs, failed rowBatch[logRow]) plog.Logs {
+	dst := plog.NewLogs()
 	resources := make(map[int]plog.ResourceLogs)
 	scopes := make(map[[2]int]plog.ScopeLogs)
-	for _, row := range failed {
+	for row := range failed.all {
 		p := row.source
 		res := src.ResourceLogs().At(p.resource)
 		target, ok := resources[p.resource]
@@ -32,13 +33,15 @@ func appendFailedLogs(src, dst plog.Logs, failed []logRow) {
 		}
 		scope.LogRecords().At(p.record).CopyTo(targetScope.LogRecords().AppendEmpty())
 	}
+	return dst
 }
 
 //nolint:dupl // Logs and spans have distinct pdata group types.
-func appendFailedSpans(src, dst ptrace.Traces, failed []typedSpanRow) {
+func retryTraces(src ptrace.Traces, failed rowBatch[typedSpanRow]) ptrace.Traces {
+	dst := ptrace.NewTraces()
 	resources := make(map[int]ptrace.ResourceSpans)
 	scopes := make(map[[2]int]ptrace.ScopeSpans)
-	for _, row := range failed {
+	for row := range failed.all {
 		p := row.source
 		res := src.ResourceSpans().At(p.resource)
 		target, ok := resources[p.resource]
@@ -59,4 +62,5 @@ func appendFailedSpans(src, dst ptrace.Traces, failed []typedSpanRow) {
 		}
 		scope.Spans().At(p.record).CopyTo(targetScope.Spans().AppendEmpty())
 	}
+	return dst
 }

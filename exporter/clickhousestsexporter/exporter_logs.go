@@ -20,6 +20,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/otel/metric"
+	"go.uber.org/zap"
 )
 
 const (
@@ -28,6 +29,7 @@ const (
 )
 
 type LogsExporter struct {
+	logger            *zap.Logger
 	router            *shardRouter[logRow]
 	conn              driver.Conn
 	insertSQL         string
@@ -88,13 +90,14 @@ func NewLogsExporter(set component.TelemetrySettings, cfg *Config) (*LogsExporte
 		return nil, err
 	}
 	exp := &LogsExporter{
-		conn: conn, insertSQL: renderInsertLogsSQL(cfg),
+		logger: set.Logger,
+		conn:   conn, insertSQL: renderInsertLogsSQL(cfg),
 		resourceInsertSQL: fmt.Sprintf(insertLogResourcesSQLTemplate, cfg.LogsResourcesTableName),
 		writtenResources:  writtenResources, telemetry: telemetry,
 	}
 	if cfg.ShardCluster != "" {
 		exp.router, err = newShardRouter(cfg, conn, set.Logger,
-			func(row logRow) pcommon.TraceID { return row.traceID }, exp.writeLogs)
+			func(row *logRow) pcommon.TraceID { return row.traceID }, exp.writeLogs)
 		if err != nil {
 			_ = conn.Close()
 			return nil, err
@@ -137,10 +140,10 @@ type logRow struct {
 }
 
 func (e *LogsExporter) PushLogsData(ctx context.Context, ld plog.Logs) error {
-	rows, resources, stats, err := logRowsFromPData(ld)
+	rows, resources, stats, validationErr := logRowsFromPData(ld)
 	var rejection error
-	if err != nil {
-		rejection = consumererror.NewLogs(consumererror.NewPermanent(err), stats.rejected)
+	if validationErr != nil {
+		rejection = consumererror.NewLogs(consumererror.NewPermanent(validationErr), stats.rejected)
 	}
 	if stats.missingTimestamps > 0 {
 		e.telemetry.missingTimestamps.Add(ctx, int64(stats.missingTimestamps))
@@ -152,21 +155,24 @@ func (e *LogsExporter) PushLogsData(ctx context.Context, ld plog.Logs) error {
 		return rejection
 	}
 	// Resource acknowledgement precedes facts, so a failed resource write cannot orphan a log.
+	batch := rowBatch[logRow]{rows: rows}
+	var writeErr error
 	if err := e.insertResources(ctx, resources); err != nil {
-		return fmt.Errorf("insert log resources: %w", err)
+		writeErr = fmt.Errorf("insert log resources: %w", err)
+	} else if e.router != nil {
+		batch, writeErr = e.router.push(ctx, rows)
+	} else {
+		writeErr = e.writeLogs(ctx, e.conn, batch)
 	}
-	if e.router != nil {
-		failed, err := e.router.push(ctx, rows)
-		if err != nil {
-			appendFailedLogs(ld, stats.rejected, failed)
-			return consumererror.NewLogs(err, stats.rejected)
-		}
+	if writeErr == nil {
 		return rejection
 	}
-	if err := e.writeLogs(ctx, e.conn, rows); err != nil {
-		return err
+	if rejection != nil {
+		e.logger.Warn("Dropping invalid log records", zap.Int("records", stats.rejected.LogRecordCount()), zap.Error(validationErr))
+	} else if batch.indexes == nil && stats.missingTimestamps == 0 {
+		return writeErr
 	}
-	return rejection
+	return consumererror.NewLogs(writeErr, retryLogs(ld, batch))
 }
 
 func (e *LogsExporter) insertResources(ctx context.Context, resources []*logResourceModel) error {
@@ -203,12 +209,12 @@ func (e *LogsExporter) insertResources(ctx context.Context, resources []*logReso
 	return nil
 }
 
-func (e *LogsExporter) writeLogs(ctx context.Context, conn driver.Conn, rows []logRow) error {
+func (e *LogsExporter) writeLogs(ctx context.Context, conn driver.Conn, rows rowBatch[logRow]) error {
 	batch, err := conn.PrepareBatch(ctx, e.insertSQL)
 	if err != nil {
 		return fmt.Errorf("prepare logs: %w", err)
 	}
-	for _, row := range rows {
+	for row := range rows.all {
 		scope, record := row.scopeAttributes, row.logAttributes
 		if err := batch.Append(
 			row.sourceTimestamp, row.observedTimestamp, row.resource.resourceRef, row.resource.serviceName,
