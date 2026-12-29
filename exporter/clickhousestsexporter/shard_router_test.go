@@ -187,46 +187,81 @@ func TestShardedWritersRetryOnlyFailedRecords(t *testing.T) {
 		require.EqualValues(t, 1, entry.ContextMap()["records"])
 		require.Contains(t, entry.ContextMap()["error"], "duplicate attribute key")
 	}
+
+	// Every accepted record failed: exporterhelper can reuse its original request.
+	healthy.failPrepareAt, unavailable.failPrepareAt = "INSERT", "INSERT"
+	validLogs := metadataLogs.Data()
+	err = logs.PushLogsData(t.Context(), validLogs)
+	require.Error(t, err)
+	require.NotErrorAs(t, err, &logErr)
+	err = traces.PushTraceData(t.Context(), metadataSpans.Data())
+	require.Error(t, err)
+	require.NotErrorAs(t, err, &spanErr)
+
+	validLogs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().AppendEmpty()
+	require.ErrorAs(t, logs.PushLogsData(t.Context(), validLogs), &logErr)
+	require.Equal(t, 3, logErr.Data().LogRecordCount())
 }
 
 func TestShardReplicaHandshakeTimeout(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	defer func() { _ = listener.Close() }()
-	accepted := make(chan net.Conn, 1)
-	go func() {
-		conn, err := listener.Accept()
-		if err == nil {
-			accepted <- conn
-		}
-		close(accepted)
-	}()
-	pool, err := clickhouse.Open(&clickhouse.Options{Addr: []string{listener.Addr().String()}, DialTimeout: time.Minute, DialStrategy: dialReplica})
-	require.NoError(t, err)
-	defer func() { _ = pool.Close() }()
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-	defer cancel()
-	calls := 0
-	router := shardRouter[int]{shards: [][]string{{"a", "b"}}, write: func(attempt context.Context, _ driver.Conn, _ rowBatch[int]) error {
-		calls++
-		end, _ := ctx.Deadline()
-		attemptEnd, _ := attempt.Deadline()
-		require.Equal(t, end, attemptEnd)
-		if calls == 1 {
-			return pool.Ping(attempt)
-		}
-		return attempt.Err()
-	}}
-	_, err = router.push(ctx, []int{1})
-	require.NoError(t, err)
-	require.Equal(t, 2, calls)
-	select {
-	case conn := <-accepted:
-		require.NotNil(t, conn)
-		require.NoError(t, conn.Close())
-	case <-ctx.Done():
-		t.Fatal("the stalled replica did not accept a connection")
+	for _, tc := range []struct {
+		name           string
+		replicas       []string
+		stalledAttempt int
+		expectSuccess  bool
+	}{
+		{"first", []string{"a", "b"}, 1, true},
+		{"last", []string{"a", "b"}, 2, false},
+		{"only", []string{"a"}, 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+			defer func() { _ = listener.Close() }()
+			// The TCP backlog accepts the connection; no server sends a ClickHouse hello.
+			pool, err := clickhouse.Open(&clickhouse.Options{Addr: []string{listener.Addr().String()}, DialTimeout: 2 * time.Second, DialStrategy: dialReplica})
+			require.NoError(t, err)
+			defer func() { _ = pool.Close() }()
+			end := time.Now().Add(300 * time.Millisecond)
+			ctx, cancel := context.WithDeadline(t.Context(), end)
+			defer cancel()
+			calls := 0
+			router := shardRouter[int]{shards: [][]string{tc.replicas}, write: func(attempt context.Context, _ driver.Conn, _ rowBatch[int]) error {
+				calls++
+				attemptEnd, _ := attempt.Deadline()
+				require.Equal(t, end, attemptEnd)
+				if calls == tc.stalledAttempt {
+					return pool.Ping(attempt)
+				}
+				if calls < tc.stalledAttempt {
+					return errors.New("replica unavailable")
+				}
+				return attempt.Err()
+			}}
+			_, err = router.push(ctx, []int{1})
+			if tc.expectSuccess {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, "handshake")
+			}
+			require.Equal(t, len(tc.replicas), calls)
+			require.True(t, time.Now().Before(end.Add(50*time.Millisecond)), "handshake exceeded the export deadline")
+		})
 	}
+}
+
+func TestShardOutageReturnsOriginalRows(t *testing.T) {
+	failure := errors.New("replica unavailable")
+	r := shardRouter[pcommon.TraceID]{
+		shards:  [][]string{{"a"}, {"b"}, {"unused"}},
+		traceID: func(id *pcommon.TraceID) pcommon.TraceID { return *id },
+		write:   func(context.Context, driver.Conn, rowBatch[pcommon.TraceID]) error { return failure },
+	}
+	rows := []pcommon.TraceID{{1}, {2}, {1}}
+	failed, err := r.push(t.Context(), rows)
+	require.ErrorIs(t, err, failure)
+	require.Nil(t, failed.indexes)
+	require.Same(t, &rows[0], &failed.rows[0])
 }
 
 func BenchmarkShardPartition(b *testing.B) {

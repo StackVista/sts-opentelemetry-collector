@@ -92,7 +92,11 @@ func newShardRouter[T any](cfg *Config, seed driver.Conn, logger *zap.Logger, tr
 type replicaDialDeadlineKey struct{}
 
 func dialReplica(ctx context.Context, id int, opts *clickhouse.Options, dial clickhouse.Dial) (clickhouse.DialResult, error) {
-	if deadline, ok := ctx.Value(replicaDialDeadlineKey{}).(time.Time); ok {
+	deadline, hasDeadline := ctx.Deadline()
+	if share, ok := ctx.Value(replicaDialDeadlineKey{}).(time.Time); ok && (!hasDeadline || share.Before(deadline)) {
+		deadline, hasDeadline = share, true
+	}
+	if hasDeadline {
 		// The native driver applies DialTimeout separately to TCP/TLS setup and the ClickHouse handshake.
 		phaseTimeout := time.Until(deadline) / 2
 		if phaseTimeout <= 0 {
@@ -253,16 +257,26 @@ func (r *shardRouter[T]) push(ctx context.Context, rows []T) (rowBatch[T], error
 		}
 	}
 	wg.Wait()
-	var failed []int
+	failedCount := 0
+	for shard, err := range errs {
+		if err != nil {
+			failedCount += len(batches[shard])
+		}
+	}
+	if failedCount == 0 {
+		return rowBatch[T]{}, nil
+	}
+	writeErr := errors.Join(errs...)
+	if failedCount == len(rows) {
+		return rowBatch[T]{rows: rows}, writeErr
+	}
+	failed := make([]int, 0, failedCount)
 	for shard, err := range errs {
 		if err != nil {
 			failed = append(failed, batches[shard]...)
 		}
 	}
-	if len(failed) == 0 {
-		return rowBatch[T]{}, nil
-	}
-	return rowBatch[T]{rows: rows, indexes: failed}, errors.Join(errs...)
+	return rowBatch[T]{rows: rows, indexes: failed}, writeErr
 }
 
 func (r *shardRouter[T]) writeShard(ctx context.Context, shard int, batch rowBatch[T]) error {
