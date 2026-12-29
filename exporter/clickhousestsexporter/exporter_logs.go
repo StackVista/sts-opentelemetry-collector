@@ -77,7 +77,9 @@ func NewLogsExporter(set component.TelemetrySettings, cfg *Config) (*LogsExporte
 	if err := cfg.validateLogTarget("logs_table_name", cfg.LogsTableName, localLogsTable); err != nil {
 		return nil, err
 	}
-	if err := cfg.validateLogTarget("logs_resources_table_name", cfg.LogsResourcesTableName, globalLogResourcesTable); err != nil {
+	if err := cfg.validateLogTarget(
+		"logs_resources_table_name", cfg.LogsResourcesTableName, globalLogResourcesTable,
+	); err != nil {
 		return nil, err
 	}
 	telemetry, err := newLogsTelemetry(set.MeterProvider)
@@ -174,7 +176,8 @@ func (e *LogsExporter) PushLogsData(ctx context.Context, ld plog.Logs) error {
 		return rejection
 	}
 	if rejection != nil {
-		e.logger.Warn("Dropping invalid log records", zap.Int("records", stats.rejected.LogRecordCount()), zap.Error(validationErr))
+		e.logger.Warn("Dropping invalid log records",
+			zap.Int("records", stats.rejected.LogRecordCount()), zap.Error(validationErr))
 	} else if batch.indexes == nil && stats.missingTimestamps == 0 {
 		return writeErr
 	}

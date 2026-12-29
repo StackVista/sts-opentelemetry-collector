@@ -224,16 +224,17 @@ func (*testClickhouseDriverTx) Rollback() error {
 }
 
 func TestV1LogWriteTargets(t *testing.T) {
+	const logsTableField = "logs_table_name"
 	for _, tt := range []struct {
 		name, facts, resources string
 		wantError              string
 	}{
-		{"qualified local", "`otel_v1`.`otel_logs_v1`", "otel_logs_resources_v1", ""},
-		{"distributed facts", "otel_logs_v1_distributed", "otel_logs_resources_v1", "logs_table_name"},
-		{"lookup as facts", "otel_logs_trace_lookup_v1", "otel_logs_resources_v1", "logs_table_name"},
+		{"qualified local", "`otel_v1`.`otel_logs_v1`", logsResourcesTable, ""},
+		{"distributed facts", "otel_logs_v1_distributed", logsResourcesTable, logsTableField},
+		{"lookup as facts", "otel_logs_trace_lookup_v1", logsResourcesTable, logsTableField},
 		{"field values as resources", "otel_logs_v1", "otel_logs_field_values_v1_distributed", "logs_resources_table_name"},
 		{"span resources", "otel_logs_v1", "otel_resources_v1", "logs_resources_table_name"},
-		{"other database", "otel.otel_logs_v1", "otel_logs_resources_v1", "logs_table_name"},
+		{"other database", "otel.otel_logs_v1", logsResourcesTable, logsTableField},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := withDefaultConfig(func(cfg *clickhousestsexporter.Config) {

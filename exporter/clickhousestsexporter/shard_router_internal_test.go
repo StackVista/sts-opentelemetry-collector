@@ -43,9 +43,14 @@ type trackedConn struct {
 func (c *trackedConn) Close() error { c.closed = true; return nil }
 
 func TestRefreshKeepsLastTopologyAndRetiresRemovedReplicas(t *testing.T) {
+	const (
+		oldAddr   = "old"
+		keepAddr  = "keep"
+		addedAddr = "added"
+	)
 	old, keep, added := &trackedConn{}, &trackedConn{}, &trackedConn{}
-	nodes := map[string]*trackedConn{"old": old, "keep": keep, "added": added}
-	topology := [][]string{{"old", "keep"}}
+	nodes := map[string]*trackedConn{oldAddr: old, keepAddr: keep, addedAddr: added}
+	topology := [][]string{{oldAddr, keepAddr}}
 	r := shardRouter[int]{
 		discover: func(context.Context) ([][]string, error) { return topology, nil },
 		open: func(addr string) (driver.Conn, error) {
@@ -58,20 +63,20 @@ func TestRefreshKeepsLastTopologyAndRetiresRemovedReplicas(t *testing.T) {
 	require.NoError(t, r.refresh(t.Context()))
 	topology = nil
 	require.Error(t, r.refresh(t.Context()))
-	require.Equal(t, [][]string{{"old", "keep"}}, r.shards)
-	topology = [][]string{{"keep"}, {"added", "bad"}}
+	require.Equal(t, [][]string{{oldAddr, keepAddr}}, r.shards)
+	topology = [][]string{{keepAddr}, {addedAddr, "bad"}}
 	require.Error(t, r.refresh(t.Context()))
 	require.True(t, added.closed)
 	require.False(t, old.closed)
-	require.Same(t, keep, r.conns["keep"])
-	nodes["added"] = &trackedConn{}
-	topology = [][]string{{"keep"}, {"added"}}
+	require.Same(t, keep, r.conns[keepAddr])
+	nodes[addedAddr] = &trackedConn{}
+	topology = [][]string{{keepAddr}, {addedAddr}}
 	require.NoError(t, r.refresh(t.Context()))
 	require.True(t, old.closed)
 	require.Equal(t, topology, r.shards)
 	require.NoError(t, r.close())
 	require.True(t, keep.closed)
-	require.True(t, nodes["added"].closed)
+	require.True(t, nodes[addedAddr].closed)
 }
 
 func TestShardBatchFailsOverWithinShard(t *testing.T) {
@@ -100,6 +105,7 @@ func TestShardBatchFailsOverWithinShard(t *testing.T) {
 }
 
 func TestShardedWritersRetryOnlyFailedRecords(t *testing.T) {
+	const insertPrefix = "INSERT"
 	cfg := &Config{Endpoint: "tcp://localhost:9000", ShardCluster: "test", LogsTableName: "otel_logs_v1", LogsResourcesTableName: "otel_logs_resources_v1", TraceStorageFormat: TraceStorageFormatTypedV1}
 	settings := componenttest.NewNopTelemetrySettings()
 	core, warnings := observer.New(zap.WarnLevel)
@@ -112,7 +118,7 @@ func TestShardedWritersRetryOnlyFailedRecords(t *testing.T) {
 	require.NoError(t, logs.conn.Close())
 	require.NoError(t, traces.typed.conn.Close())
 	metadata, healthy, unavailable := &trackedConn{}, &trackedConn{}, &trackedConn{}
-	unavailable.failAt = "INSERT"
+	unavailable.failAt = insertPrefix
 	logs.conn, traces.typed.conn = metadata, metadata
 	conns := map[string]driver.Conn{"healthy": healthy, "failed": unavailable}
 	shards := [][]string{{"healthy"}, {"failed"}}
@@ -140,7 +146,7 @@ func TestShardedWritersRetryOnlyFailedRecords(t *testing.T) {
 	invalid.Attributes().CopyTo(scope.Spans().AppendEmpty().Attributes())
 	ld.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().AppendEmpty() // no timestamp
 
-	metadata.failPrepareAt = "INSERT"
+	metadata.failPrepareAt = insertPrefix
 	var metadataLogs consumererror.Logs
 	var metadataSpans consumererror.Traces
 	require.ErrorAs(t, logs.PushLogsData(t.Context(), ld), &metadataLogs)
@@ -189,7 +195,7 @@ func TestShardedWritersRetryOnlyFailedRecords(t *testing.T) {
 	}
 
 	// Every accepted record failed: exporterhelper can reuse its original request.
-	healthy.failPrepareAt, unavailable.failPrepareAt = "INSERT", "INSERT"
+	healthy.failPrepareAt, unavailable.failPrepareAt = insertPrefix, insertPrefix
 	validLogs := metadataLogs.Data()
 	err = logs.PushLogsData(t.Context(), validLogs)
 	require.Error(t, err)

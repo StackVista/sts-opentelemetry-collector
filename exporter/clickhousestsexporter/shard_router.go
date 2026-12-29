@@ -91,7 +91,9 @@ func newShardRouter[T any](cfg *Config, seed driver.Conn, logger *zap.Logger, tr
 
 type replicaDialDeadlineKey struct{}
 
-func dialReplica(ctx context.Context, id int, opts *clickhouse.Options, dial clickhouse.Dial) (clickhouse.DialResult, error) {
+func dialReplica(
+	ctx context.Context, id int, opts *clickhouse.Options, dial clickhouse.Dial,
+) (clickhouse.DialResult, error) {
 	deadline, hasDeadline := ctx.Deadline()
 	if share, ok := ctx.Value(replicaDialDeadlineKey{}).(time.Time); ok && (!hasDeadline || share.Before(deadline)) {
 		deadline, hasDeadline = share, true
@@ -179,7 +181,7 @@ func (r *shardRouter[T]) start(ctx context.Context) error {
 	if err := r.refresh(ctx); err != nil {
 		return fmt.Errorf("discover ClickHouse shards: %w", err)
 	}
-	runCtx, cancel := context.WithCancel(context.Background())
+	runCtx, cancel := context.WithCancel(context.Background()) // #nosec G118 -- close cancels the refresh loop.
 	r.cancel = cancel
 	r.wg.Go(func() {
 		ticker := time.NewTicker(r.interval)
@@ -216,7 +218,8 @@ func (r *shardRouter[T]) close() error {
 // Jump consistent hash only remaps keys to the new bucket when a shard is appended.
 func (r *shardRouter[T]) shardFor(id pcommon.TraceID, count int) int {
 	if id.IsEmpty() {
-		return int((r.next.Add(1) - 1) % uint64(count))
+		// count is a positive slice length, so the remainder also fits in int.
+		return int((r.next.Add(1) - 1) % uint64(count)) // #nosec G115
 	}
 	key := xxhash.Sum64(id[:])
 	var bucket, next int64
