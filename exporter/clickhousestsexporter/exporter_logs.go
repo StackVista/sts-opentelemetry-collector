@@ -74,6 +74,12 @@ func NewLogsExporter(set component.TelemetrySettings, cfg *Config) (*LogsExporte
 	if cfg.CreateLogsTable {
 		return nil, fmt.Errorf("log tables are managed by StackState; create_logs_table must be false")
 	}
+	if err := cfg.validateLogTarget("logs_table_name", cfg.LogsTableName, localLogsTable); err != nil {
+		return nil, err
+	}
+	if err := cfg.validateLogTarget("logs_resources_table_name", cfg.LogsResourcesTableName, globalLogResourcesTable); err != nil {
+		return nil, err
+	}
 	telemetry, err := newLogsTelemetry(set.MeterProvider)
 	if err != nil {
 		return nil, err

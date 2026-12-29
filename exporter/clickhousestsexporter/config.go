@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
@@ -69,6 +70,34 @@ const (
 	TraceStorageFormatLegacy  = "legacy"
 	TraceStorageFormatTypedV1 = "typed_v1"
 )
+
+const (
+	localLogsTable          = "otel_logs_v1"
+	globalLogResourcesTable = "otel_logs_resources_v1"
+)
+
+func (cfg *Config) validateLogTarget(option, target, expected string) error {
+	// The managed schema attaches its materialized views to these exact tables.
+	managed := cfg.ShardCluster != "" || cfg.TraceStorageFormat == TraceStorageFormatTypedV1 || cfg.Database == "otel_v1"
+	database, name, qualified := strings.Cut(target, ".")
+	if !qualified {
+		name = target
+	}
+	name = strings.Trim(strings.TrimSpace(name), "`\"")
+	if managed {
+		if qualified && strings.Trim(strings.TrimSpace(database), "`\"") != cfg.Database {
+			return fmt.Errorf("%s must use the configured v1 database %q", option, cfg.Database)
+		}
+		if name != expected {
+			return fmt.Errorf("%s must target the v1 table %s", option, expected)
+		}
+		return nil
+	}
+	if strings.HasSuffix(name, "_distributed") {
+		return fmt.Errorf("%s targets a Distributed read table; use %s", option, expected)
+	}
+	return nil
+}
 
 func (cfg *Config) validateTraceStorageFormat() error {
 	switch cfg.TraceStorageFormat {

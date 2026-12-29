@@ -222,3 +222,31 @@ func (*testClickhouseDriverTx) Commit() error {
 func (*testClickhouseDriverTx) Rollback() error {
 	return nil
 }
+
+func TestV1LogWriteTargets(t *testing.T) {
+	for _, tt := range []struct {
+		name, facts, resources string
+		wantError              string
+	}{
+		{"qualified local", "`otel_v1`.`otel_logs_v1`", "otel_logs_resources_v1", ""},
+		{"distributed facts", "otel_logs_v1_distributed", "otel_logs_resources_v1", "logs_table_name"},
+		{"lookup as facts", "otel_logs_trace_lookup_v1", "otel_logs_resources_v1", "logs_table_name"},
+		{"field values as resources", "otel_logs_v1", "otel_logs_field_values_v1_distributed", "logs_resources_table_name"},
+		{"span resources", "otel_logs_v1", "otel_resources_v1", "logs_resources_table_name"},
+		{"other database", "otel.otel_logs_v1", "otel_logs_resources_v1", "logs_table_name"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := withDefaultConfig(func(cfg *clickhousestsexporter.Config) {
+				cfg.Endpoint, cfg.Database, cfg.ShardCluster = defaultEndpoint, "otel_v1", "test"
+				cfg.LogsTableName, cfg.LogsResourcesTableName = tt.facts, tt.resources
+			})
+			exporter, err := clickhousestsexporter.NewLogsExporter(testTelemetrySettings(t), cfg)
+			if tt.wantError != "" {
+				require.ErrorContains(t, err, tt.wantError)
+				return
+			}
+			require.NoError(t, err)
+			require.NoError(t, exporter.Shutdown(t.Context()))
+		})
+	}
+}

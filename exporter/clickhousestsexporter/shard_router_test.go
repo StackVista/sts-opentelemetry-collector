@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -166,6 +167,13 @@ func TestShardedWritersRetryOnlyFailedRecords(t *testing.T) {
 	require.Len(t, metadata.batches, 2)
 	require.Len(t, healthy.batches, 2)
 	require.Len(t, unavailable.batches, 2)
+	for i, table := range []string{"otel_logs_resources_v1", "otel_resources_v1"} {
+		require.Equal(t, table, strings.Fields(metadata.batches[i].query)[2])
+	}
+	for i, table := range []string{"otel_logs_v1", "otel_traces_v1"} {
+		require.Equal(t, table, strings.Fields(healthy.batches[i].query)[2])
+		require.Equal(t, table, strings.Fields(unavailable.batches[i].query)[2])
+	}
 	unavailable.failAt = ""
 	require.NoError(t, logs.PushLogsData(t.Context(), logErr.Data()))
 	require.NoError(t, traces.PushTraceData(t.Context(), spanErr.Data()))

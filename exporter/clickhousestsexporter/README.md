@@ -49,7 +49,7 @@ to the legacy writer. Typed table names follow the backend schema contract.
 exporters:
   clickhousests:
     endpoint: tcp://suse-observability-clickhouse:9000
-    database: otel
+    database: otel_v1
     trace_storage_format: typed_v1
     create_traces_table: false
     create_resources_table: false
@@ -380,7 +380,7 @@ For example, the following settings enable routing for an existing cluster named
 exporters:
   clickhousests:
     endpoint: tcp://clickhouse:9000
-    database: otel
+    database: otel_v1
     shard_cluster: default
     shard_refresh_interval: 1m
     trace_storage_format: typed_v1
@@ -390,8 +390,15 @@ exporters:
 
 The exporter reads `system.clusters` at startup and refreshes it every minute by default.
 The configured user needs read access to this table, and the collector must be able to reach each advertised native host and port.
-A failed refresh retains the last successful topology. The endpoint also receives the resource table inserts.
-For shard-local queries that join resource metadata, configure the resource tables to replicate across all nodes.
+A failed refresh retains the last successful topology. The v1 writer uses these tables in the configured database:
+
+| Signal | Facts written on a replica of the selected shard | Resources written through the configured endpoint | Tables populated by ClickHouse materialized views |
+| --- | --- | --- | --- |
+| Logs | `otel_logs_v1` | `otel_logs_resources_v1` | `otel_logs_trace_lookup_v1`, `otel_logs_field_values_v1` |
+| Spans | `otel_traces_v1` | `otel_resources_v1` | `otel_traces_trace_id_ts_v1`, `otel_traces_field_values_v1` |
+
+The backend replicates the two resource tables across all shards in the same global group.
+Tables ending in `_distributed` serve cross-shard reads. The collector inserts directly into the four fact and resource tables above.
 
 Within each incoming batch, the exporter groups facts by shard and picks a random replica for each insert.
 Both signals use the raw 16-byte OTLP trace ID. For equal-weight shards the zero-based destination is
