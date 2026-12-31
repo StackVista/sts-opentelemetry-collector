@@ -20,6 +20,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/otel/metric"
+	"go.uber.org/zap"
 )
 
 const (
@@ -28,6 +29,8 @@ const (
 )
 
 type LogsExporter struct {
+	logger            *zap.Logger
+	router            *shardRouter[logRow]
 	conn              driver.Conn
 	insertSQL         string
 	resourceInsertSQL string
@@ -71,6 +74,14 @@ func NewLogsExporter(set component.TelemetrySettings, cfg *Config) (*LogsExporte
 	if cfg.CreateLogsTable {
 		return nil, fmt.Errorf("log tables are managed by StackState; create_logs_table must be false")
 	}
+	if err := cfg.validateLogTarget("logs_table_name", cfg.LogsTableName, localLogsTable); err != nil {
+		return nil, err
+	}
+	if err := cfg.validateLogTarget(
+		"logs_resources_table_name", cfg.LogsResourcesTableName, globalLogResourcesTable,
+	); err != nil {
+		return nil, err
+	}
 	telemetry, err := newLogsTelemetry(set.MeterProvider)
 	if err != nil {
 		return nil, err
@@ -86,25 +97,50 @@ func NewLogsExporter(set component.TelemetrySettings, cfg *Config) (*LogsExporte
 		_ = conn.Close()
 		return nil, err
 	}
-	return &LogsExporter{
-		conn: conn, insertSQL: renderInsertLogsSQL(cfg),
-		resourceInsertSQL: fmt.Sprintf(insertLogResourcesSQLTemplate, cfg.LogsResourcesTableName),
+	resourceTable := cfg.LogsResourcesTableName
+	if cfg.ResourceDatabase != "" {
+		resourceTable = cfg.resourceTable(globalLogResourcesTable)
+	}
+	exp := &LogsExporter{
+		logger: set.Logger,
+		conn:   conn, insertSQL: renderInsertLogsSQL(cfg),
+		resourceInsertSQL: fmt.Sprintf(insertLogResourcesSQLTemplate, resourceTable),
 		writtenResources:  writtenResources, telemetry: telemetry,
-	}, nil
+	}
+	if cfg.ShardCluster != "" {
+		exp.router, err = newShardRouter(cfg, conn, set.Logger,
+			func(row *logRow) pcommon.TraceID { return row.traceID }, exp.writeLogs)
+		if err != nil {
+			_ = conn.Close()
+			return nil, err
+		}
+	}
+	return exp, nil
 }
 
-func (e *LogsExporter) Start(_ context.Context, _ component.Host) error { return nil }
+func (e *LogsExporter) Start(ctx context.Context, _ component.Host) error {
+	if e.router != nil {
+		return e.router.start(ctx)
+	}
+	return nil
+}
 
-func (e *LogsExporter) Shutdown(_ context.Context) error { return e.conn.Close() }
+func (e *LogsExporter) Shutdown(_ context.Context) error {
+	if e.router != nil {
+		return errors.Join(e.router.close(), e.conn.Close())
+	}
+	return e.conn.Close()
+}
 
 type logRow struct {
+	source            recordPosition
 	sourceTimestamp   time.Time
 	observedTimestamp time.Time
 	resource          *logResourceModel
 	scopeName         string
 	scopeVersion      string
 	scopeAttributes   logfields.Attributes
-	traceID           string
+	traceID           pcommon.TraceID
 	spanID            string
 	traceFlags        uint8
 	severityText      string
@@ -116,10 +152,10 @@ type logRow struct {
 }
 
 func (e *LogsExporter) PushLogsData(ctx context.Context, ld plog.Logs) error {
-	rows, resources, stats, err := logRowsFromPData(ld)
+	rows, resources, stats, validationErr := logRowsFromPData(ld)
 	var rejection error
-	if err != nil {
-		rejection = consumererror.NewLogs(consumererror.NewPermanent(err), stats.rejected)
+	if validationErr != nil {
+		rejection = consumererror.NewLogs(consumererror.NewPermanent(validationErr), stats.rejected)
 	}
 	if stats.missingTimestamps > 0 {
 		e.telemetry.missingTimestamps.Add(ctx, int64(stats.missingTimestamps))
@@ -131,13 +167,25 @@ func (e *LogsExporter) PushLogsData(ctx context.Context, ld plog.Logs) error {
 		return rejection
 	}
 	// Resource acknowledgement precedes facts, so a failed resource write cannot orphan a log.
+	batch := rowBatch[logRow]{rows: rows}
+	var writeErr error
 	if err := e.insertResources(ctx, resources); err != nil {
-		return fmt.Errorf("insert log resources: %w", err)
+		writeErr = fmt.Errorf("insert log resources: %w", err)
+	} else if e.router != nil {
+		batch, writeErr = e.router.push(ctx, rows)
+	} else {
+		writeErr = e.writeLogs(ctx, e.conn, batch)
 	}
-	if err := e.insertLogs(ctx, rows); err != nil {
-		return err
+	if writeErr == nil {
+		return rejection
 	}
-	return rejection
+	if rejection != nil {
+		e.logger.Warn("Dropping invalid log records",
+			zap.Int("records", stats.rejected.LogRecordCount()), zap.Error(validationErr))
+	} else if batch.indexes == nil && stats.missingTimestamps == 0 {
+		return writeErr
+	}
+	return consumererror.NewLogs(writeErr, retryLogs(ld, batch))
 }
 
 func (e *LogsExporter) insertResources(ctx context.Context, resources []*logResourceModel) error {
@@ -174,17 +222,17 @@ func (e *LogsExporter) insertResources(ctx context.Context, resources []*logReso
 	return nil
 }
 
-func (e *LogsExporter) insertLogs(ctx context.Context, rows []logRow) error {
-	batch, err := e.conn.PrepareBatch(ctx, e.insertSQL)
+func (e *LogsExporter) writeLogs(ctx context.Context, conn driver.Conn, rows rowBatch[logRow]) error {
+	batch, err := conn.PrepareBatch(ctx, e.insertSQL)
 	if err != nil {
 		return fmt.Errorf("prepare logs: %w", err)
 	}
-	for _, row := range rows {
+	for row := range rows.all {
 		scope, record := row.scopeAttributes, row.logAttributes
 		if err := batch.Append(
 			row.sourceTimestamp, row.observedTimestamp, row.resource.resourceRef, row.resource.serviceName,
 			row.scopeName, row.scopeVersion, scope.Strings, scope.Ints, scope.Doubles, scope.Bools, scope.Other,
-			row.traceID, row.spanID, row.traceFlags, row.severityText, row.severityNumber,
+			string(row.traceID[:]), row.spanID, row.traceFlags, row.severityText, row.severityNumber,
 			row.eventName, row.body, row.bodyOther,
 			record.Strings, record.Ints, record.Doubles, record.Bools, record.Other, row.resource.authScope,
 		); err != nil {
@@ -285,10 +333,11 @@ resourceLoop:
 				}
 				traceID, spanID := record.TraceID(), record.SpanID()
 				rows = append(rows, logRow{
+					source:          recordPosition{i, j, k},
 					sourceTimestamp: record.Timestamp().AsTime(), observedTimestamp: record.ObservedTimestamp().AsTime(),
 					resource:  resource,
 					scopeName: scope.Name(), scopeVersion: scope.Version(), scopeAttributes: scopeAttributes,
-					traceID: string(traceID[:]), spanID: string(spanID[:]), traceFlags: uint8(record.Flags() & 0xff),
+					traceID: traceID, spanID: string(spanID[:]), traceFlags: uint8(record.Flags() & 0xff),
 					severityText: record.SeverityText(), severityNumber: severity, eventName: record.EventName(),
 					body: body, bodyOther: bodyOther,
 					logAttributes: attributes,

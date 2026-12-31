@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
@@ -25,12 +27,17 @@ type Config struct {
 
 	// Endpoint is the clickhouse endpoint.
 	Endpoint string `mapstructure:"endpoint"`
+	// ShardCluster enables native-protocol writes to replicas discovered in system.clusters.
+	ShardCluster         string        `mapstructure:"shard_cluster"`
+	ShardRefreshInterval time.Duration `mapstructure:"shard_refresh_interval"`
 	// Username is the authentication username.
 	Username string `mapstructure:"username"`
 	// Username is the authentication password.
 	Password configopaque.String `mapstructure:"password"`
 	// Database is the database name to export.
 	Database string `mapstructure:"database"`
+	// ResourceDatabase targets the replicated typed log and span resource tables.
+	ResourceDatabase string `mapstructure:"resource_database"`
 	// ConnectionParams is the extra connection parameters with map format. for example compression/dial_timeout
 	ConnectionParams map[string]string `mapstructure:"connection_params"`
 	// LogsTableName is the table name for logs. default is `otel_logs_v1`.
@@ -67,6 +74,47 @@ const (
 	TraceStorageFormatTypedV1 = "typed_v1"
 )
 
+const (
+	localLogsTable          = "otel_logs_v1"
+	globalLogResourcesTable = "otel_logs_resources_v1"
+)
+
+var databaseIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+func (cfg *Config) resourceTable(table string) string {
+	if cfg.ResourceDatabase == "" {
+		return table
+	}
+	return "`" + cfg.ResourceDatabase + "`." + table
+}
+
+func (cfg *Config) validateLogTarget(option, target, expected string) error {
+	// The managed schema attaches its materialized views to these exact tables.
+	managed := cfg.ResourceDatabase != "" || cfg.ShardCluster != "" || cfg.TraceStorageFormat == TraceStorageFormatTypedV1 || cfg.Database == "otel_v1"
+	database, name, qualified := strings.Cut(target, ".")
+	if !qualified {
+		name = target
+	}
+	name = strings.Trim(strings.TrimSpace(name), "`\"")
+	if managed {
+		expectedDatabase := cfg.Database
+		if expected == globalLogResourcesTable && cfg.ResourceDatabase != "" {
+			expectedDatabase = cfg.ResourceDatabase
+		}
+		if qualified && strings.Trim(strings.TrimSpace(database), "`\"") != expectedDatabase {
+			return fmt.Errorf("%s must use the configured v1 database %q", option, expectedDatabase)
+		}
+		if name != expected {
+			return fmt.Errorf("%s must target the v1 table %s", option, expected)
+		}
+		return nil
+	}
+	if strings.HasSuffix(name, "_distributed") {
+		return fmt.Errorf("%s targets a Distributed read table; use %s", option, expected)
+	}
+	return nil
+}
+
 func (cfg *Config) validateTraceStorageFormat() error {
 	switch cfg.TraceStorageFormat {
 	case "", TraceStorageFormatLegacy:
@@ -91,6 +139,9 @@ var (
 // Validate the clickhouse server configuration.
 func (cfg *Config) Validate() error {
 	err := cfg.validateTraceStorageFormat()
+	if cfg.ResourceDatabase != "" && !databaseIdentifier.MatchString(cfg.ResourceDatabase) {
+		err = errors.Join(err, errors.New("resource_database must be a ClickHouse identifier"))
+	}
 	if cfg.Endpoint == "" {
 		err = errors.Join(err, ErrConfigNoEndpoint)
 	}
@@ -105,10 +156,15 @@ func (cfg *Config) Validate() error {
 
 	// Validate DSN with clickhouse driver.
 	// Last chance to catch invalid config.
-	if _, e := clickhouse.ParseDSN(dsn); e != nil {
+	if opts, e := clickhouse.ParseDSN(dsn); e != nil {
 		err = errors.Join(err, e)
+	} else if cfg.ShardCluster != "" && opts.Protocol != clickhouse.Native {
+		err = errors.Join(err, errors.New("shard_cluster requires a native ClickHouse endpoint"))
 	}
 
+	if cfg.ShardRefreshInterval < 0 {
+		err = errors.Join(err, errors.New("shard_refresh_interval must be nonnegative"))
+	}
 	return err
 }
 

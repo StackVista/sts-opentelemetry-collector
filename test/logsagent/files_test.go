@@ -70,6 +70,7 @@ func TestSourceRotationAndTruncation(t *testing.T) {
 					p.ready()
 					f.backend.waitBodies(mode, recordBodies(before), true)
 					if offline {
+						waitForNextFilePoll(p)
 						p.signal()
 						p.wait(5*time.Second, true)
 						assertOrdinaryDrain(t, p, true)
@@ -96,6 +97,7 @@ func TestSourceRotationAndTruncation(t *testing.T) {
 						t.Fatal("replacement file did not grow beyond the old offset")
 					}
 					f.backend.waitBodies(mode, recordBodies(grown), true)
+					waitForNextFilePoll(p)
 					p.signal()
 					p.wait(5*time.Second, true)
 					assertOrdinaryDrain(t, p, true)
@@ -115,6 +117,15 @@ func TestSourceRotationAndTruncation(t *testing.T) {
 			}
 		}
 	}
+}
+
+// The backend sees records before Filelog checkpoints them at the end of the poll.
+func waitForNextFilePoll(p *process) {
+	p.t.Helper()
+	polls := len(stressEvents(p, "matched files", ""))
+	eventually(p.t, 5*time.Second, "Filelog poll after delivery", func() bool {
+		return len(stressEvents(p, "matched files", "")) > polls
+	})
 }
 
 func TestRepeatedFingerprintAfterTruncation(t *testing.T) {

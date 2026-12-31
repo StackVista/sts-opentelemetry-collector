@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/collector/consumer/consumererror"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
+	"go.uber.org/zap"
 )
 
 // Column order follows StackState's generated otel_spans_schema.sql. The backend owns DDL and TTLs.
@@ -24,12 +25,15 @@ const insertTypedSpansSQL = `INSERT INTO otel_traces_v1 (
 	Events.Timestamp, Events.Name, Events.Attributes, Links.TraceId, Links.SpanId, Links.TraceState,
 	Links.Attributes, AuthScope)`
 
-const insertTypedSpanResourcesSQL = `INSERT INTO otel_resources_v1
+const insertTypedSpanResourcesSQL = `INSERT INTO %s
 	(Timestamp, ResourceRef, Strings, Ints, Doubles, Bools, Other, AuthScope)`
 
 type typedTracesExporter struct {
-	conn             driver.Conn
-	writtenResources *lru.Cache[uuid.UUID, spanResourceVersion]
+	resourceInsertSQL string
+	logger            *zap.Logger
+	router            *shardRouter[typedSpanRow]
+	conn              driver.Conn
+	writtenResources  *lru.Cache[uuid.UUID, spanResourceVersion]
 }
 
 type spanResourceVersion struct {
@@ -37,7 +41,7 @@ type spanResourceVersion struct {
 	timestamp time.Time
 }
 
-func newTypedTracesExporter(cfg *Config) (*typedTracesExporter, error) {
+func newTypedTracesExporter(cfg *Config, logger *zap.Logger) (*typedTracesExporter, error) {
 	conn, err := newClickhouseConn(cfg)
 	if err != nil {
 		return nil, err
@@ -47,7 +51,21 @@ func newTypedTracesExporter(cfg *Config) (*typedTracesExporter, error) {
 		_ = conn.Close()
 		return nil, err
 	}
-	return &typedTracesExporter{conn: conn, writtenResources: cache}, nil
+	exp := &typedTracesExporter{
+		logger:            logger,
+		conn:              conn,
+		writtenResources:  cache,
+		resourceInsertSQL: fmt.Sprintf(insertTypedSpanResourcesSQL, cfg.resourceTable("otel_resources_v1")),
+	}
+	if cfg.ShardCluster != "" {
+		exp.router, err = newShardRouter(cfg, conn, logger,
+			func(row *typedSpanRow) pcommon.TraceID { return row.span.TraceID() }, exp.writeSpans)
+		if err != nil {
+			_ = conn.Close()
+			return nil, err
+		}
+	}
+	return exp, nil
 }
 
 type spanResourceModel struct {
@@ -74,6 +92,7 @@ func newSpanResourceModel(resource pcommon.Resource) (*spanResourceModel, error)
 }
 
 type typedSpanRow struct {
+	source          recordPosition
 	span            ptrace.Span
 	resource        *spanResourceModel
 	scope           pcommon.InstrumentationScope
@@ -239,6 +258,7 @@ func typedSpanRows(td ptrace.Traces) spanRowsResult {
 				if start := row.span.StartTimestamp().AsTime(); start.After(resource.latestSpanStart) {
 					resource.latestSpanStart = start
 				}
+				row.source = recordPosition{i, j, k}
 				result.rows = append(result.rows, row)
 			}
 		}
@@ -256,13 +276,24 @@ func (e *typedTracesExporter) push(ctx context.Context, td ptrace.Traces) error 
 		return rejection
 	}
 	// The two tables are not transactional. Acknowledge metadata before publishing facts.
+	batch := rowBatch[typedSpanRow]{rows: result.rows}
+	var writeErr error
 	if err := e.insertResources(ctx, result.resources); err != nil {
-		return fmt.Errorf("insert span resources: %w", err)
+		writeErr = fmt.Errorf("insert span resources: %w", err)
+	} else if e.router != nil {
+		batch, writeErr = e.router.push(ctx, result.rows)
+	} else {
+		writeErr = e.writeSpans(ctx, e.conn, batch)
 	}
-	if err := e.insertSpans(ctx, result.rows); err != nil {
-		return err
+	if writeErr == nil {
+		return rejection
 	}
-	return rejection
+	if rejection != nil {
+		e.logger.Warn("Dropping invalid span records", zap.Int("records", result.rejected.SpanCount()), zap.Error(result.err))
+	} else if batch.indexes == nil {
+		return writeErr
+	}
+	return consumererror.NewTraces(writeErr, retryTraces(td, batch))
 }
 
 func (e *typedTracesExporter) insertResources(ctx context.Context, resources []*spanResourceModel) error {
@@ -292,7 +323,7 @@ func (e *typedTracesExporter) insertResources(ctx context.Context, resources []*
 	if len(pending) == 0 {
 		return nil
 	}
-	batch, err := e.conn.PrepareBatch(ctx, insertTypedSpanResourcesSQL)
+	batch, err := e.conn.PrepareBatch(ctx, e.resourceInsertSQL)
 	if err != nil {
 		return fmt.Errorf("prepare resources: %w", err)
 	}
@@ -316,12 +347,12 @@ func (e *typedTracesExporter) insertResources(ctx context.Context, resources []*
 	return nil
 }
 
-func (e *typedTracesExporter) insertSpans(ctx context.Context, rows []typedSpanRow) error {
-	batch, err := e.conn.PrepareBatch(ctx, insertTypedSpansSQL)
+func (e *typedTracesExporter) writeSpans(ctx context.Context, conn driver.Conn, rows rowBatch[typedSpanRow]) error {
+	batch, err := conn.PrepareBatch(ctx, insertTypedSpansSQL)
 	if err != nil {
 		return fmt.Errorf("prepare typed spans: %w", err)
 	}
-	for _, row := range rows {
+	for row := range rows.all {
 		span, resource, scope, attrs := row.span, row.resource, row.scopeAttributes, row.attributes
 		traceID, spanID, parentID := span.TraceID(), span.SpanID(), span.ParentSpanID()
 		if err := batch.Append(

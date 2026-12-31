@@ -49,7 +49,8 @@ to the legacy writer. Typed table names follow the backend schema contract.
 exporters:
   clickhousests:
     endpoint: tcp://suse-observability-clickhouse:9000
-    database: otel
+    database: otel_v1
+    resource_database: otel_global_v1
     trace_storage_format: typed_v1
     create_traces_table: false
     create_resources_table: false
@@ -347,6 +348,7 @@ ClickHouse tables:
 - `logs_table_name` (default = otel_logs_v1): The table name for logs.
 - `traces_table_name` (default = otel_traces): The table name for traces.
 - `metrics_table_name` (default = otel_metrics): The table name for metrics.
+- `resource_database` (optional): Database for typed span and log resource tables. Defaults to the exporter database. Fact inserts still use `database`.
 - `logs_resources_table_name` (default = otel_logs_resources_v1): The table name for the resources referenced by logs.
 - `create_traces_table` (default = true): Create the traces table on startup
 - `create_logs_table` (default = false): Deprecated. This value must stay false because StackState manages the log tables and retention.
@@ -370,6 +372,51 @@ Processing:
     - `max_interval` (default = 30s): The upper bound on backoff; ignored if `enabled` is `false`
     - `max_elapsed_time` (default = 300s): The maximum amount of time spent trying to send a batch; ignored if `enabled`
       is `false`
+
+## Sharded logs and spans
+
+Set `shard_cluster` to the cluster name in ClickHouse to write logs and typed v1 spans directly to local tables.
+For example, the following settings enable routing for an existing cluster named `default`:
+
+```yaml
+exporters:
+  clickhousests:
+    endpoint: tcp://clickhouse:9000
+    database: otel_v1
+    resource_database: otel_global_v1
+    shard_cluster: default
+    shard_refresh_interval: 1m
+    trace_storage_format: typed_v1
+    create_traces_table: false
+    create_resources_table: false
+```
+
+The exporter reads `system.clusters` at startup and refreshes it every minute by default.
+The configured user needs read access to this table, and the collector must be able to reach each advertised native host and port.
+A failed refresh retains the last successful topology. The v1 writer uses these tables in the configured database:
+
+| Signal | Facts written on a replica of the selected shard | Resources written through the configured endpoint | Tables populated by ClickHouse materialized views |
+| --- | --- | --- | --- |
+| Logs | `otel_logs_v1` | `otel_logs_resources_v1` | `otel_logs_trace_lookup_v1`, `otel_logs_field_values_v1` |
+| Spans | `otel_traces_v1` | `otel_resources_v1` | `otel_traces_trace_id_ts_v1`, `otel_traces_field_values_v1` |
+
+In the managed schema, `otel_global_v1` has one logical shard and a replica on every fact node. This lets each node join its local facts with its local resource copy.
+When upgrading an existing typed installation, provision the global database on all nodes and complete the backend migration before switching collectors to `resource_database: otel_global_v1`. Existing collectors can continue inserting into the old resource tables during the upgrade. The migration forwards those inserts and copies existing rows. Switch all readers before enabling direct writes to the global tables.
+Tables ending in `_distributed` serve cross-shard reads. The collector inserts directly into the four fact and resource tables above.
+
+Within each incoming batch, the exporter groups facts by shard and picks a random replica for each insert.
+Both signals use the raw 16-byte OTLP trace ID. For equal-weight shards the zero-based destination is
+`jumpConsistentHash(xxHash64(TraceId), shard_count)`, in ClickHouse shard-number order.
+An all-zero trace ID uses per-record round robin. Append new shards at the end to minimize remapping.
+When the shard count changes, a trace assigned to the new shard can have records on both its original and new shards.
+Queries spanning a topology change must cover both placements.
+
+On a replica write error, the exporter tries another replica of that shard within the export timeout.
+When several replicas remain, establishing a new connection gets a share of the remaining export time.
+An established connection can use the full remaining time for its insert.
+If a write fails, the collector retries only valid, unacknowledged records. When the same batch also contains
+invalid records, the exporter logs their count and validation error. An insert whose acknowledgement was lost can be duplicated.
+Records without a trace ID participate in round robin again on a collector retry.
 
 ## TLS
 

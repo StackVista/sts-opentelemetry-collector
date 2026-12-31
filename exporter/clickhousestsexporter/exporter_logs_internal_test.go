@@ -58,7 +58,7 @@ func TestLogRowsFromPData_MapsAllFields(t *testing.T) {
 	require.Equal(t, "io.opentelemetry.contrib.clickhouse", row.scopeName)
 	require.Equal(t, "1.0.0", row.scopeVersion)
 	require.Equal(t, map[string]string{"lib": "clickhouse"}, row.scopeAttributes.Strings)
-	require.Equal(t, string([]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}), row.traceID)
+	require.Equal(t, pcommon.TraceID{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}, row.traceID)
 	require.Equal(t, string([]byte{1, 2, 3, 4, 5, 6, 7, 8}), row.spanID)
 	require.Equal(t, uint8(1), row.traceFlags)
 	require.Equal(t, "ERROR", row.severityText)

@@ -35,11 +35,14 @@ func NewTracesExporter(logger *zap.Logger, cfg *Config) (*TracesExporter, error)
 		return nil, err
 	}
 	if cfg.TraceStorageFormat == TraceStorageFormatTypedV1 {
-		typed, err := newTypedTracesExporter(cfg)
+		typed, err := newTypedTracesExporter(cfg, logger)
 		if err != nil {
 			return nil, err
 		}
 		return &TracesExporter{typed: typed, logger: logger, cfg: cfg}, nil
+	}
+	if cfg.ShardCluster != "" {
+		return nil, errors.New("sharded traces require trace_storage_format: typed_v1")
 	}
 	client, err := newClickhouseClient(cfg)
 	if err != nil {
@@ -61,6 +64,9 @@ func NewTracesExporter(logger *zap.Logger, cfg *Config) (*TracesExporter, error)
 
 func (e *TracesExporter) Start(ctx context.Context, host component.Host) error {
 	if e.typed != nil {
+		if e.typed.router != nil {
+			return e.typed.router.start(ctx)
+		}
 		return nil
 	}
 	if err := e.resourceExporter.Start(ctx, host); err != nil {
@@ -81,6 +87,9 @@ func (e *TracesExporter) Start(ctx context.Context, host component.Host) error {
 // shutdown will shut down the exporter.
 func (e *TracesExporter) Shutdown(ctx context.Context) error {
 	if e.typed != nil {
+		if e.typed.router != nil {
+			return errors.Join(e.typed.router.close(), e.typed.conn.Close())
+		}
 		return e.typed.conn.Close()
 	}
 	err := e.resourceExporter.Shutdown(ctx)
