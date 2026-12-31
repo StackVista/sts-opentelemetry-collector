@@ -106,7 +106,7 @@ func TestShardBatchFailsOverWithinShard(t *testing.T) {
 
 func TestShardedWritersRetryOnlyFailedRecords(t *testing.T) {
 	const insertPrefix = "INSERT"
-	cfg := &Config{Endpoint: "tcp://localhost:9000", ShardCluster: "test", LogsTableName: "otel_logs_v1", LogsResourcesTableName: "otel_logs_resources_v1", TraceStorageFormat: TraceStorageFormatTypedV1}
+	cfg := &Config{Endpoint: "tcp://localhost:9000", ShardCluster: "test", ResourceDatabase: "otel_global_v1", LogsTableName: "otel_logs_v1", LogsResourcesTableName: "otel_logs_resources_v1", TraceStorageFormat: TraceStorageFormatTypedV1}
 	settings := componenttest.NewNopTelemetrySettings()
 	core, warnings := observer.New(zap.WarnLevel)
 	settings.Logger = zap.New(core)
@@ -174,7 +174,7 @@ func TestShardedWritersRetryOnlyFailedRecords(t *testing.T) {
 	require.Len(t, healthy.batches, 2)
 	require.Len(t, unavailable.batches, 2)
 	for i, table := range []string{"otel_logs_resources_v1", "otel_resources_v1"} {
-		require.Equal(t, table, strings.Fields(metadata.batches[i].query)[2])
+		require.Equal(t, "`otel_global_v1`."+table, strings.Fields(metadata.batches[i].query)[2])
 	}
 	for i, table := range []string{"otel_logs_v1", "otel_traces_v1"} {
 		require.Equal(t, table, strings.Fields(healthy.batches[i].query)[2])
