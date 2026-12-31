@@ -50,6 +50,7 @@ exporters:
   clickhousests:
     endpoint: tcp://suse-observability-clickhouse:9000
     database: otel_v1
+    resource_database: otel_global_v1
     trace_storage_format: typed_v1
     create_traces_table: false
     create_resources_table: false
@@ -347,6 +348,7 @@ ClickHouse tables:
 - `logs_table_name` (default = otel_logs_v1): The table name for logs.
 - `traces_table_name` (default = otel_traces): The table name for traces.
 - `metrics_table_name` (default = otel_metrics): The table name for metrics.
+- `resource_database` (optional): Database for typed span and log resource tables. Defaults to the exporter database. Fact inserts still use `database`.
 - `logs_resources_table_name` (default = otel_logs_resources_v1): The table name for the resources referenced by logs.
 - `create_traces_table` (default = true): Create the traces table on startup
 - `create_logs_table` (default = false): Deprecated. This value must stay false because StackState manages the log tables and retention.
@@ -381,6 +383,7 @@ exporters:
   clickhousests:
     endpoint: tcp://clickhouse:9000
     database: otel_v1
+    resource_database: otel_global_v1
     shard_cluster: default
     shard_refresh_interval: 1m
     trace_storage_format: typed_v1
@@ -397,7 +400,8 @@ A failed refresh retains the last successful topology. The v1 writer uses these 
 | Logs | `otel_logs_v1` | `otel_logs_resources_v1` | `otel_logs_trace_lookup_v1`, `otel_logs_field_values_v1` |
 | Spans | `otel_traces_v1` | `otel_resources_v1` | `otel_traces_trace_id_ts_v1`, `otel_traces_field_values_v1` |
 
-The backend replicates the two resource tables across all shards in the same global group.
+In the managed schema, `otel_global_v1` has one logical shard and a replica on every fact node. This lets each node join its local facts with its local resource copy.
+When upgrading an existing typed installation, provision the global database on all nodes and complete the backend migration before switching collectors to `resource_database: otel_global_v1`. Existing collectors can continue inserting into the old resource tables during the upgrade. The migration forwards those inserts and copies existing rows. Switch all readers before enabling direct writes to the global tables.
 Tables ending in `_distributed` serve cross-shard reads. The collector inserts directly into the four fact and resource tables above.
 
 Within each incoming batch, the exporter groups facts by shard and picks a random replica for each insert.

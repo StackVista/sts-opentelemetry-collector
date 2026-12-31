@@ -25,14 +25,15 @@ const insertTypedSpansSQL = `INSERT INTO otel_traces_v1 (
 	Events.Timestamp, Events.Name, Events.Attributes, Links.TraceId, Links.SpanId, Links.TraceState,
 	Links.Attributes, AuthScope)`
 
-const insertTypedSpanResourcesSQL = `INSERT INTO otel_resources_v1
+const insertTypedSpanResourcesSQL = `INSERT INTO %s
 	(Timestamp, ResourceRef, Strings, Ints, Doubles, Bools, Other, AuthScope)`
 
 type typedTracesExporter struct {
-	logger           *zap.Logger
-	router           *shardRouter[typedSpanRow]
-	conn             driver.Conn
-	writtenResources *lru.Cache[uuid.UUID, spanResourceVersion]
+	resourceInsertSQL string
+	logger            *zap.Logger
+	router            *shardRouter[typedSpanRow]
+	conn              driver.Conn
+	writtenResources  *lru.Cache[uuid.UUID, spanResourceVersion]
 }
 
 type spanResourceVersion struct {
@@ -50,7 +51,7 @@ func newTypedTracesExporter(cfg *Config, logger *zap.Logger) (*typedTracesExport
 		_ = conn.Close()
 		return nil, err
 	}
-	exp := &typedTracesExporter{logger: logger, conn: conn, writtenResources: cache}
+	exp := &typedTracesExporter{logger: logger, conn: conn, writtenResources: cache, resourceInsertSQL: fmt.Sprintf(insertTypedSpanResourcesSQL, cfg.resourceTable("otel_resources_v1"))}
 	if cfg.ShardCluster != "" {
 		exp.router, err = newShardRouter(cfg, conn, logger,
 			func(row *typedSpanRow) pcommon.TraceID { return row.span.TraceID() }, exp.writeSpans)
@@ -317,7 +318,7 @@ func (e *typedTracesExporter) insertResources(ctx context.Context, resources []*
 	if len(pending) == 0 {
 		return nil
 	}
-	batch, err := e.conn.PrepareBatch(ctx, insertTypedSpanResourcesSQL)
+	batch, err := e.conn.PrepareBatch(ctx, e.resourceInsertSQL)
 	if err != nil {
 		return fmt.Errorf("prepare resources: %w", err)
 	}

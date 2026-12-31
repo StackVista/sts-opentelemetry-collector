@@ -97,10 +97,14 @@ func NewLogsExporter(set component.TelemetrySettings, cfg *Config) (*LogsExporte
 		_ = conn.Close()
 		return nil, err
 	}
+	resourceTable := cfg.LogsResourcesTableName
+	if cfg.ResourceDatabase != "" {
+		resourceTable = cfg.resourceTable(globalLogResourcesTable)
+	}
 	exp := &LogsExporter{
 		logger: set.Logger,
 		conn:   conn, insertSQL: renderInsertLogsSQL(cfg),
-		resourceInsertSQL: fmt.Sprintf(insertLogResourcesSQLTemplate, cfg.LogsResourcesTableName),
+		resourceInsertSQL: fmt.Sprintf(insertLogResourcesSQLTemplate, resourceTable),
 		writtenResources:  writtenResources, telemetry: telemetry,
 	}
 	if cfg.ShardCluster != "" {

@@ -3,6 +3,7 @@ package clickhousestsexporter
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -299,7 +300,7 @@ func testTypedTraceExporter(t *testing.T, conn *spanTestConn) *typedTracesExport
 	t.Helper()
 	cache, err := lru.New[uuid.UUID, spanResourceVersion](100)
 	require.NoError(t, err)
-	return &typedTracesExporter{conn: conn, writtenResources: cache}
+	return &typedTracesExporter{resourceInsertSQL: fmt.Sprintf(insertTypedSpanResourcesSQL, "otel_resources_v1"), conn: conn, writtenResources: cache}
 }
 
 func TestTypedTraceWritePublishesMetadataFirstAndRefreshes(t *testing.T) {
@@ -308,7 +309,7 @@ func TestTypedTraceWritePublishesMetadataFirstAndRefreshes(t *testing.T) {
 	td := typedTestTraces()
 	require.NoError(t, e.push(context.Background(), td))
 	require.Len(t, conn.batches, 2)
-	require.Equal(t, insertTypedSpanResourcesSQL, conn.batches[0].query)
+	require.Equal(t, fmt.Sprintf(insertTypedSpanResourcesSQL, "otel_resources_v1"), conn.batches[0].query)
 	require.True(t, conn.batches[0].sent)
 	require.Equal(t, insertTypedSpansSQL, conn.batches[1].query)
 	values := conn.batches[1].rows[0]
